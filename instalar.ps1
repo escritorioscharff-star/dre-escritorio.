@@ -65,12 +65,16 @@ if ($py) {
 }
 
 # ---------------------------------------------------------------- 2) arquivos do app
-Passo "Copiando o app para $Destino"
-Get-Process pythonw, DRE-Escritorio -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Destino*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path $Destino | Out-Null
-robocopy "$Origem" "$Destino" /E /XD .venv .git .github .anterior dist build saida __pycache__ /XF INSTALAR.bat instalar.ps1 Instalar-DRE-do-Escritorio.bat /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "Falha ao copiar os arquivos (robocopy $LASTEXITCODE)." }
-Ok "Arquivos copiados"
+if ((Resolve-Path $Origem).Path.TrimEnd('\') -ieq $Destino.TrimEnd('\')) {
+    Ok "Arquivos do app já estão em $Destino"            # instalador .exe já copiou os arquivos
+} else {
+    Passo "Copiando o app para $Destino"
+    Get-Process pythonw, DRE-Escritorio -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$Destino*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $Destino | Out-Null
+    robocopy "$Origem" "$Destino" /E /XD .venv .git .github .anterior dist build saida __pycache__ /XF INSTALAR.bat instalar.ps1 Instalar-DRE-do-Escritorio.bat /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Falha ao copiar os arquivos (robocopy $LASTEXITCODE)." }
+    Ok "Arquivos copiados"
+}
 
 # ---------------------------------------------------------------- 3) ambiente e bibliotecas
 Passo "Instalando as bibliotecas do app (pdfplumber, reportlab, openpyxl, pillow...)"
