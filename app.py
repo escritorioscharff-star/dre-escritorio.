@@ -328,6 +328,74 @@ def imagem_vidro(w, h, fundo=PRETO):
     return foto
 
 
+class VidroResultado(tk.Canvas):
+    """Faixa do resultado líquido em glassmorphism: vidro fosco sobre luzes douradas desfocadas,
+    véu translúcido, borda clara e brilho no topo (desenhado com o Pillow, o Tk não tem desfoque)."""
+    ALTURA = 52
+
+    def __init__(self, pai, titulo, valor_txt, fonte_tit, fonte_val, ao_clicar):
+        super().__init__(pai, height=self.ALTURA, bg=FUNDO, highlightthickness=0, bd=0, cursor="hand2")
+        self.titulo, self.valor_txt, self.ft, self.fv, self.ao_clicar = titulo, valor_txt, fonte_tit, fonte_val, ao_clicar
+        self._foto, self._larg, self._alt, self._sobre = None, 0, 0, False
+        self.bind("<Configure>", lambda e: self._desenhar(e.width, e.height))
+        self.bind("<Button-1>", lambda e: self.ao_clicar())
+        self.bind("<Enter>", lambda e: self._hover(True))
+        self.bind("<Leave>", lambda e: self._hover(False))
+
+    def _hover(self, sim):
+        self._sobre = sim
+        self._desenhar(self._larg, self._alt, forcar=True)
+
+    def _imagem(self, w, h):
+        from PIL import Image, ImageDraw, ImageFilter
+        e = 2                                   # desenha em dobro e reduz: cantos lisos
+        W, H, r, m = w * e, h * e, 14 * e, 2 * e
+        hexa = lambda c: tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
+        # cena atrás do vidro: fundo da marca com luzes douradas e quentes desfocadas
+        cena = Image.new("RGB", (W, H), hexa(PRETO))
+        luz = Image.new("RGB", (W, H), (0, 0, 0))
+        d = ImageDraw.Draw(luz)
+        d.ellipse((int(W * 0.30), int(-H * 1.1), int(W * 0.62), int(H * 1.2)), fill=hexa(DOURADO))
+        d.ellipse((int(-W * 0.10), int(H * 0.30), int(W * 0.22), int(H * 2.0)), fill=(122, 86, 52))
+        d.ellipse((int(W * 0.80), int(-H * 0.8), int(W * 1.10), int(H * 0.60)), fill=(96, 74, 60))
+        luz = luz.filter(ImageFilter.GaussianBlur(H * 0.55))
+        cena = Image.blend(cena, luz, 0.55 if self._sobre else 0.45)
+        # véu de vidro fosco por cima (branco translúcido) e brilho no terço de cima
+        veu = Image.new("RGBA", (W, H), (255, 255, 255, 30 if self._sobre else 22))
+        brilho = Image.new("L", (1, H))
+        for y in range(H):
+            brilho.putpixel((0, y), int(max(0, 1 - y / (H * 0.55)) * 46))
+        veu.paste((255, 255, 255), (0, 0, W, H), brilho.resize((W, H)))
+        cena = Image.alpha_composite(cena.convert("RGBA"), veu)
+        # recorte arredondado, borda clara do vidro e fundo da página nos cantos
+        mascara = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(mascara).rounded_rectangle((m, m, W - 1 - m, H - 1 - m), r, fill=255)
+        final = Image.new("RGBA", (W, H), hexa(FUNDO) + (255,))
+        sombra = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sombra).rounded_rectangle((m, m + e * 2, W - 1 - m, H - 1), r, fill=(33, 25, 21, 70))
+        final = Image.alpha_composite(final, sombra.filter(ImageFilter.GaussianBlur(e * 2)))
+        final.paste(cena, (0, 0), mascara)
+        borda = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(borda)
+        bd.rounded_rectangle((m, m, W - 1 - m, H - 1 - m), r, outline=(255, 255, 255, 70), width=e)
+        bd.rounded_rectangle((m + e, m + e, W - 1 - m - e, H - 1 - m - e), r - e, outline=(255, 255, 255, 18), width=e)
+        final = Image.alpha_composite(final, borda)
+        return final.resize((w, h), Image.LANCZOS)
+
+    def _desenhar(self, w, h, forcar=False):
+        if w < 40 or h < 20 or ((w, h) == (self._larg, self._alt) and not forcar):
+            return
+        from PIL import ImageTk
+        self._larg, self._alt = w, h          # usa a altura que sobrou na tela (pode ser menor que ALTURA)
+        self._foto = ImageTk.PhotoImage(self._imagem(w, h))
+        self.delete("all")
+        self.create_image(0, 0, image=self._foto, anchor="nw")
+        meio = h // 2
+        self.create_text(22, meio, text=self.titulo, fill=BRANCO, font=self.ft, anchor="w")
+        self.create_text(w - 20, meio, text="›", fill="#E9DFC2", font=self.ft, anchor="e")
+        self.create_text(w - 40, meio, text=self.valor_txt, fill="#E2C766" if self._sobre else DOURADO, font=self.fv, anchor="e")
+
+
 class Cartao(tk.Canvas):
     """Cartão de cantos arredondados com sombra projetada ("flutuante"). Use .inner para o conteúdo.
     ajustar=True: a altura acompanha o conteúdo."""
@@ -3422,7 +3490,15 @@ class App(tk.Tk):
         if tipo != "f":
             fundo = CLARO if lado == "rec" else BRANCO   # receitas em amarelo claro, despesas em branco
             borda = None if lado == "rec" else "#E6E1D9"
-        if tipo == "f":  # resultado: faixa única, horizontal
+        if tipo == "f":  # resultado: faixa única em vidro (glassmorphism)
+            try:
+                q = VidroResultado(pai, nome, "R$ " + n.brl(v), self.f_semi, self.f_tile,
+                                   lambda a=alvo, nm=nome: self.abrir_quadrado(nm, a))
+                q.grid(row=linha, column=col, columnspan=colspan, sticky="nsew")
+                self.valores_tiles[nome] = v
+                return
+            except Exception:
+                pass                      # sem Pillow: cai na faixa simples abaixo
             q = Cartao(pai, cor=fundo, raio=14, pad=12, height=58)
             q.grid(row=linha, column=col, columnspan=colspan, sticky="nsew")
             tk.Label(q.inner, text=nome, bg=fundo, fg=BRANCO, font=self.f_semi).pack(side="left")

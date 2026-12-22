@@ -1,3 +1,4 @@
+Versão 2.3.0: "Resultado líquido do mês" em estilo vidro (glassmorphism).
 Versão 2.2.2: instalador .exe sem a janela do PowerShell; o andamento aparece no próprio instalador.
 Versão 2.2.1: correção do instalador .exe (agora instala o Python, as bibliotecas e os atalhos).
 Versão 2.2.0: instalador .exe com assistente de instalação.
