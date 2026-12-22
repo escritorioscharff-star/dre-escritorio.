@@ -206,7 +206,7 @@ def descrever(chave):
     if k == "cartao":
         return f"Fatura do cartão {mes(p[2])}" if len(p) > 2 else "Cartão"
     if k == "pagamentos":
-        return f"Pag. Lotérica {data(p[2])}" if len(p) > 2 else "Pag. Lotérica"
+        return f"Pagamentos {data(p[2])}" if len(p) > 2 else "Pagamentos"
     if k == "pagamentos_banco":
         return f"Pag. Banco {data(p[2])}" if len(p) > 2 else "Pag. Banco"
     if k == "confrontos":

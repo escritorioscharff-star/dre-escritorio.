@@ -1306,7 +1306,7 @@ class App(tk.Tk):
         for chave, texto, montar in (("dre", "DRE", self._aba_dre), ("mes", "Meses salvos", self._aba_mes),
                                      ("lan", "Lançamentos", self._aba_lan), ("cnf", "Confrontamento", self._aba_confronto),
                                      ("aju", "Ajustes", self._aba_aju), ("reg", "Regras", self._aba_reg),
-                                     ("cat", "Categorias", self._aba_cat), ("pag", "Pag. Lotérica", lambda f: self._aba_pag(f, "lot")),
+                                     ("cat", "Categorias", self._aba_cat), ("pag", "Pagamentos", lambda f: self._aba_pag(f, "lot")),
                                      ("pgb", "Pag. Banco", lambda f: self._aba_pag(f, "bco")),
                                      ("car", "Cartão", self._aba_cartao),
                                      ("cxa", "Livro Caixa", self._aba_caixa), ("his", "Histórico", self._aba_historico),
