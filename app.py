@@ -205,10 +205,19 @@ class NavPaginas(tk.Frame):
     TXT, TXT_ATIVO = "#B8AEA6", BRANCO
     VIDRO, VIDRO_TOPO, VIDRO_BORDA, HOVER = "#38302B", "#463C36", "#62564F", "#2B2420"
 
+    MAIS = "__mais__"
+
     def __init__(self, pai, fonte, fonte_sel, ao_trocar):
         super().__init__(pai, bg=PRETO)
         self.fonte, self.fonte_sel, self.ao_trocar = tkfont.Font(font=fonte), tkfont.Font(font=fonte_sel), ao_trocar
+        self.f_base, self.fs_base = self.fonte.cget("size"), self.fonte_sel.cget("size")
         self.itens, self.textos, self.atual, self.hover = {}, {}, None, None
+        self.folga, self.ocultas, self._larg = 28, [], 0
+        # pílula "Mais ▾" para as telas que não cabem na largura da janela
+        self.mais = tk.Canvas(self, bg=PRETO, highlightthickness=0, bd=0, cursor="hand2")
+        self.mais.bind("<Button-1>", self._menu_mais)
+        self.mais.bind("<Enter>", lambda e: self._hover(self.MAIS))
+        self.mais.bind("<Leave>", lambda e: self._hover(None))
 
     def add(self, chave, texto):
         c = tk.Canvas(self, bg=PRETO, highlightthickness=0, bd=0, cursor="hand2")
@@ -220,10 +229,15 @@ class NavPaginas(tk.Frame):
         self._desenhar(chave)
 
     def _desenhar(self, chave):
-        c, t = self.itens[chave], self.textos[chave]
-        ativo = chave == self.atual
+        if chave == self.MAIS:
+            c = self.mais
+            ativo = self.atual in self.ocultas
+            t = (self.textos[self.atual] + " ▾") if ativo else "Mais ▾"
+        else:
+            c, t = self.itens[chave], self.textos[chave]
+            ativo = chave == self.atual
         f = self.fonte_sel if ativo else self.fonte
-        w, h = f.measure(t) + 28, f.metrics("linespace") + 14
+        w, h = f.measure(t) + self.folga, f.metrics("linespace") + 14
         c.configure(width=w, height=h)
         c.delete("all")
         if ativo and Image is not None:  # vidro de verdade (Pillow)
@@ -244,12 +258,62 @@ class NavPaginas(tk.Frame):
     def texto(self, chave, texto):
         self.textos[chave] = texto
         self._desenhar(chave)
+        self.ajustar(self._larg, forcar=True)
 
     def selecionar(self, chave):
         self.atual = chave
         for k in self.itens:
             self._desenhar(k)
+        if self.ocultas:
+            self._desenhar(self.MAIS)
         self.ao_trocar(chave)
+
+    def _menu_mais(self, e=None):
+        m = tk.Menu(self, tearoff=0, bg=PRETO, fg=BRANCO, activebackground=self.VIDRO_TOPO, activeforeground=BRANCO,
+                    bd=0, font=self.fonte)
+        for k in self.ocultas:
+            m.add_command(label=("•  " if k == self.atual else "    ") + self.textos[k], command=lambda k=k: self.selecionar(k))
+        m.tk_popup(self.mais.winfo_rootx(), self.mais.winfo_rooty() + self.mais.winfo_height())
+
+    def _medida(self, folga):
+        return sum((self.fonte_sel if k == self.atual else self.fonte).measure(t) + folga + 4 for k, t in self.textos.items())
+
+    def ajustar(self, largura, forcar=False):
+        """Cabeçalho responsivo: aperta o espaço entre as telas, depois a letra; o que ainda não couber vai para "Mais ▾"."""
+        if largura < 50 or (largura == self._larg and not forcar):
+            return
+        self._larg = largura
+        modo = None
+        for folga, menos in ((28, 0), (20, 0), (14, 0), (12, 1)):
+            self.fonte.configure(size=self.f_base - menos)
+            self.fonte_sel.configure(size=self.fs_base - menos)
+            if self._medida(folga) <= largura:
+                modo = folga
+                break
+        self.folga = modo or 12
+        ocultas = []
+        if modo is None:                      # nem apertado cabe: as últimas telas vão para "Mais ▾"
+            chaves = list(self.textos)
+            larg_mais = self.fonte_sel.measure("Livro Caixa ▾") + self.folga + 4
+            usado = larg_mais
+            visiveis = []
+            for k in chaves:
+                w = (self.fonte_sel if k == self.atual else self.fonte).measure(self.textos[k]) + self.folga + 4
+                if usado + w <= largura and not ocultas:
+                    visiveis.append(k)
+                    usado += w
+                else:
+                    ocultas.append(k)
+        self.ocultas = ocultas
+        for c in list(self.itens.values()) + [self.mais]:
+            c.pack_forget()
+        for k, c in self.itens.items():
+            self._desenhar(k)
+            if k not in ocultas:
+                c.pack(side="left", padx=2)
+        if ocultas:
+            self._desenhar(self.MAIS)
+            self.mais.pack(side="left", padx=2)
 
 
 # ---------------------------------------------------------------- desenho com Pillow (sombra e vidro)
@@ -1280,8 +1344,17 @@ class App(tk.Tk):
         self.bt_pdf.pack(side="left", padx=1)
         self.bt_xls = Botao(bts, "Exportar Excel", self.exportar_excel, "claro_sem", self.f_med, padx=9, raio=14)
         self.bt_xls.pack(side="left", padx=1)
+        self.bt_acoes_mais = Botao(bts, "Mais ▾", self._menu_acoes, "claro_sem", self.f_med, padx=9, raio=14)
+        self._acoes = [b for b in bts.winfo_children() if b is not self.bt_acoes_mais]
+        # ordem em que as ações vão para o "Mais ▾" quando falta espaço (Anexar extratos e Salvar ficam sempre)
+        self._acoes_some = [self.bt_xls, self.bt_pdf, self._acoes[3], self.bt_salvar]
+        self._acoes_ocultas = []
         self.abas = NavPaginas(lado, self.f_pq, (self.f_semi[0], 9) + tuple(self.f_semi[2:]), self._trocar)
         self.abas.pack(pady=(2, 0))             # linha de baixo: telas, centralizadas
+        self._cab_lado, self._cab_logo = lado, head.winfo_children()[0]
+        # largura disponível = janela - margens da barra - logo (a área do cabeçalho cresce com o conteúdo)
+        self.bind("<Configure>", lambda e: e.widget is self and self._cabecalho_responsivo(
+            e.width - 2 * 16 - 2 * 8 - self._cab_logo.winfo_reqwidth() - 8 - 12), add="+")
 
         rodape = tk.Frame(self, bg=FUNDO)
         rodape.pack(side="bottom", fill="x", padx=26, pady=(0, 8))
@@ -1321,6 +1394,42 @@ class App(tk.Tk):
                 montar(card.inner)
             self.paginas[chave] = f
         self.abas.selecionar("dre")
+
+    def _cabecalho_responsivo(self, largura):
+        """Ajusta o cabeçalho à largura da janela (telas e botões de ação)."""
+        if getattr(self, "_cab_job", None):
+            self.after_cancel(self._cab_job)
+        self._cab_job = self.after(60, lambda: self._aplicar_cabecalho(largura))
+
+    def _aplicar_cabecalho(self, largura):
+        self._cab_job = None
+        self.abas.ajustar(largura - 8)
+        # ações: esconde as menos usadas no "Mais ▾" até caber
+        for b in self._acoes + [self.bt_acoes_mais]:
+            b.pack_forget()
+        ocultas = []
+        precisa = lambda: sum(b.winfo_reqwidth() + 2 for b in self._acoes if b not in ocultas) + \
+            (self.bt_acoes_mais.winfo_reqwidth() + 2 if ocultas else 0)
+        for b in self._acoes_some:
+            if precisa() <= largura - 8:
+                break
+            ocultas.append(b)
+        self._acoes_ocultas = ocultas
+        for b in self._acoes:
+            if b not in ocultas:
+                b.pack(side="left", padx=1)
+        if ocultas:
+            self.bt_acoes_mais.pack(side="left", padx=1)
+
+    def _menu_acoes(self):
+        b = self.bt_acoes_mais
+        m = tk.Menu(self, tearoff=0, bg=PRETO, fg=BRANCO, activebackground="#463C36", activeforeground=BRANCO,
+                    disabledforeground="#6E625B", bd=0, font=self.f_med)
+        for x in self._acoes:
+            if x in self._acoes_ocultas:
+                m.add_command(label=getattr(x, "texto_", ""), command=x.comando,
+                              state="normal" if x.ativo else "disabled")
+        m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
 
     def _trocar(self, chave):
         for k, f in self.paginas.items():

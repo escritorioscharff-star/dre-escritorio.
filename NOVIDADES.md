@@ -1,3 +1,4 @@
+Versão 2.5.2: cabeçalho responsivo (as telas se ajustam à largura da janela; o que não couber vai para "Mais ▾").
 Versão 2.5.1: a aba "Pag. Lotérica" volta a se chamar "Pagamentos".
 Versão 2.5.0: abas "Pag. Lotérica" e "Pag. Banco" (cada uma com seus relatórios e PDF); sem a coluna "Pago em"; o Total (Ricardo) fica à parte e não entra no Total Guias.
 Versão 2.4.4: PDF Lotérica no mesmo padrão da folha das guias; cheques sempre em uma linha nos PDFs.
