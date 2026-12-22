@@ -140,6 +140,42 @@ def trazer_do_computador(usuario, senha):
             "ter entrado no app neste PC; depois tente de novo.")
 
 
+def _arq_passe():
+    return os.path.join(banco.pasta(), "reabrir.json")
+
+
+def deixar_passe(u):
+    """Antes de reabrir por causa de uma atualização: quem já está logado entra direto (uso único, vale 2 min)."""
+    try:
+        import time
+        with open(_arq_passe(), "w", encoding="utf-8") as f:
+            json.dump({"u": u, "quando": time.time()}, f)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def apagar_passe():
+    try:
+        os.remove(_arq_passe())
+    except OSError:
+        pass
+
+
+def usar_passe():
+    """Devolve o usuário do passe (e apaga o arquivo), se ele foi deixado há menos de 2 minutos."""
+    import time
+    try:
+        with open(_arq_passe(), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return None
+    apagar_passe()
+    u = d.get("u")
+    if not isinstance(u, dict) or not u.get("usuario") or not 0 <= time.time() - float(d.get("quando") or 0) <= 120:
+        return None
+    return u
+
+
 def guardar_cache(u, senha):
     """Guarda neste computador o login que deu certo na nuvem (para entrar mesmo sem internet)."""
     sal = secrets.token_hex(16)

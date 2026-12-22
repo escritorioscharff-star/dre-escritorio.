@@ -1841,6 +1841,8 @@ class App(tk.Tk):
                 marca("instalou e mandou abrir de novo")
             except Exception as e:
                 res["erro"] = e
+        if self.usuario:
+            login.deixar_passe(self.usuario)        # ao reabrir, entra direto (sem pedir a senha de novo)
         th = threading.Thread(target=tarefa, daemon=True)
         th.start()
 
@@ -1849,6 +1851,7 @@ class App(tk.Tk):
                 self.after(200, esperar)
                 return
             if res.get("erro"):
+                login.apagar_passe()
                 atu.registrar(f"ERRO ao atualizar: {type(res['erro']).__name__}: {res['erro']}")
                 jan.destroy()
                 self.configure(cursor="")
@@ -4404,5 +4407,9 @@ class App(tk.Tk):
 if __name__ == "__main__":
     app = App()
     app.withdraw()                                   # o app só aparece depois do login
-    login.TelaLogin(app, app.entrou, app.ao_fechar)
+    passe = login.usar_passe()                       # reaberto por uma atualização: entra direto
+    if passe:
+        app.after(100, lambda: app.entrou(passe))
+    else:
+        login.TelaLogin(app, app.entrou, app.ao_fechar)
     app.mainloop()
