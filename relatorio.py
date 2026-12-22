@@ -140,7 +140,7 @@ def gerar_pdf(caminho, extratos, txs, d, ajustes=()):
 
 
 # ---------------------------------------------------------------- PDF da folha de guias (aba Pagamentos)
-def gerar_pdf_pagamentos(caminho, data, folha, notas):
+def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, rotulo_total="Total Guias", separar=True):
     """Folha das guias de uma data de vencimento, no mesmo arranjo da planilha (A4 retrato, para imprimir):
     à esquerda as duas listas de guias (total em cima), à direita os pagamentos e o resumo."""
     from reportlab.lib.colors import HexColor
@@ -166,7 +166,7 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
         cv.drawImage(asset("logo-completo-fundo-branco.png"), doc.leftMargin, topo, width=alt * 1600 / 993, height=alt, mask="auto")
         cv.setFont("Inter-Regular", 8.5)                     # bem pequeno, embaixo do logo
         cv.setFillColor(P)
-        cv.drawString(doc.leftMargin, topo - 0.45 * cm, f"Guias com vencimento em {data}")
+        cv.drawString(doc.leftMargin, topo - 0.45 * cm, titulo or f"Guias com vencimento em {data}")
         cv.setStrokeColor(D)
         cv.setLineWidth(1.2)
         y = topo - 0.7 * cm
@@ -197,8 +197,13 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
         tb.setStyle(TableStyle(sty))
         return tb, t
 
-    g1, t1 = guias("Total", folha.get("l1", []))
-    g2, t2 = guias("Total", folha.get("l2", []))
+    if listas is None:
+        listas = [("Total", folha.get("l1", [])), ("Total", folha.get("l2", []))]
+    blocos, tg = [], 0.0
+    for rot, lst in listas:
+        g_, t_ = guias(rot, lst)
+        blocos.append(g_)
+        tg += t_
 
     # pagamentos: Pagamentos | Valores | Qtd | Nota
     linhas = [[Paragraph(h, cabn if i else cab) for i, h in enumerate(("Pagamentos", "Valores", "Qtd", "Nota"))]]
@@ -207,33 +212,50 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
         q = int(folha.get("notas", {}).get(str(nt)) or 0)
         tp += nt * q
         linhas.append([Paragraph("Dinheiro", cel), Paragraph(rs(nt * q), num), Paragraph(str(q) if q else "", num), Paragraph(f"R$ {nt},00", num)])
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    larg = [2.6 * cm, 2.3 * cm, 0.9 * cm, 2.6 * cm]       # Pagamentos | Valores | Qtd | Nota
+    larg_rot = larg[0] + larg[1] + larg[2] - 12           # cheque: o nome ocupa Pagamentos + Valores + Qtd
+    linhas_out = []
     for x in folha.get("out", []):
         v = float(x.get("v") or 0)
+        if not v and not x.get("c"):
+            continue
         tp += v
-        rot = ("Cheque – " if x.get("t") == "cheque" else "") + x.get("c", "")
-        linhas.append([Paragraph(rot, cel), Paragraph(rs(v), num), "", ""])
+        rot = ("Cheque – " if x.get("t") == "cheque" else "") + (x.get("c", "") or "")
+        tam = 9.0                                          # sempre numa linha só: diminui a letra até 7,5 e,
+        while tam > 7.5 and stringWidth(rot, "Inter-Light", tam) > larg_rot:   # só se não couber, corta com "…"
+            tam -= 0.25
+        while rot and stringWidth(rot, "Inter-Light", tam) > larg_rot:
+            rot = rot[:-2].rstrip() + "…"
+        linhas_out.append(len(linhas))
+        linhas.append([Paragraph(rot.replace("&", "&amp;"), st(f"o{len(linhas)}", "Light", tam)), "", "", Paragraph(rs(v), num)])
     sty = base + [("BACKGROUND", (0, 0), (-1, 0), P)]
+    for i in linhas_out:
+        sty.append(("SPAN", (0, i), (2, i)))
     for i in range(1, len(linhas)):
         sty.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
         if i % 2 == 0:
             sty.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
-    pg = Table(linhas, colWidths=[2.9 * cm, 2.4 * cm, 1.1 * cm, 2.0 * cm], repeatRows=1)
+    pg = Table(linhas, colWidths=larg, repeatRows=1)
     pg.setStyle(TableStyle(sty))
 
-    tg = t1 + t2
     dif = tg - tp
     lot = sum(float(x.get("v") or 0) for k in ("l1", "l2") for x in folha.get(k, []) if x.get("p") != "banco")
-    res = Table([[Paragraph("Pago na lotérica", cel), Paragraph(rs(lot), num)],
-                 [Paragraph("Pago no banco", cel), Paragraph(rs(tg - lot), num)],
-                 [Paragraph("Total Guias", celb), Paragraph(rs(tg), numb)],
+    extra = [[Paragraph("Pago na lotérica", cel), Paragraph(rs(lot), num)],
+             [Paragraph("Pago no banco", cel), Paragraph(rs(tg - lot), num)]] if separar else []
+    res = Table(extra + [[Paragraph(rotulo_total, celb), Paragraph(rs(tg), numb)],
                  [Paragraph("Total Pagamentos", cel), Paragraph(rs(tp), num)],
                  [Paragraph("Diferença", celb), Paragraph(("- " if dif < 0 else "") + rs(abs(dif)), numb)]],
                 colWidths=[4.6 * cm, 3.8 * cm])
-    res.setStyle(TableStyle(base + [("BACKGROUND", (0, 0), (-1, -1), DC), ("LINEABOVE", (0, 4), (-1, 4), 0.9, D),
-                                    ("LINEBELOW", (0, 0), (-1, 0), 0.3, CZ), ("LINEBELOW", (0, 1), (-1, 1), 0.9, D),
-                                    ("LINEBELOW", (0, 2), (-1, 2), 0.3, CZ)]))
+    o = len(extra)
+    res.setStyle(TableStyle(base + [("BACKGROUND", (0, 0), (-1, -1), DC), ("LINEABOVE", (0, o + 2), (-1, o + 2), 0.9, D),
+                                    ("LINEBELOW", (0, o), (-1, o), 0.3, CZ)]
+                            + ([("LINEBELOW", (0, 0), (-1, 0), 0.3, CZ), ("LINEBELOW", (0, 1), (-1, 1), 0.9, D)] if extra else [])))
 
-    esq = Table([[g1], [Spacer(1, 10)], [g2]], colWidths=[8.4 * cm])
+    pilha = []
+    for i, b in enumerate(blocos):
+        pilha += ([[Spacer(1, 10)]] if i else []) + [[b]]
+    esq = Table(pilha, colWidths=[8.4 * cm])
     dir_ = Table([[pg], [Spacer(1, 10)], [res]], colWidths=[8.4 * cm])
     for t in (esq, dir_):
         t.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
@@ -243,110 +265,16 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
                                 ("RIGHTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0)]))
 
     doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm, topMargin=3.1 * cm,
-                            bottomMargin=2.0 * cm, title=f"Guias com vencimento em {data}", author=RODAPE)
+                            bottomMargin=2.0 * cm, title=titulo or f"Guias com vencimento em {data}", author=RODAPE)
     doc.build([folha_], onFirstPage=moldura, onLaterPages=moldura)
 
 
 def gerar_pdf_loterica(caminho, data, itens, folha=None, notas=()):
-    """Relatório só das guias pagas na lotérica: Cliente | Valor, com a quantidade e o total,
-    e o dinheiro que vai junto (quantidade de cada cédula, cheques e outros)."""
-    from reportlab.lib.colors import HexColor
-    from reportlab.lib.enums import TA_RIGHT
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.units import cm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    registrar_inter()
-    P, D, B, DC, CZ = HexColor(PRETO), HexColor(DOURADO), HexColor(BRANCO), HexColor(DOURADO_CLARO), HexColor(CINZA)
-    st = lambda nome, f, tam, cor=P, **k: ParagraphStyle(nome, fontName=f"Inter-{f}", fontSize=tam, leading=tam * 1.25, textColor=cor, **k)
-    cel, celb = st("c", "Light", 10), st("cb", "Black", 10.5)
-    num, numb = st("n", "Light", 10, alignment=TA_RIGHT), st("nb", "Black", 10.5, alignment=TA_RIGHT)
-    cab, cabn = st("h", "Regular", 9, B), st("hn", "Regular", 9, B, alignment=TA_RIGHT)
-    rs = lambda v: f"R$ {n.brl(v, False)}" if v else "R$ –"
-
-    def moldura(cv, doc):
-        W, H = doc.pagesize
-        cv.saveState()
-        alt = 1.2 * cm
-        topo = H - 0.8 * cm - alt
-        cv.drawImage(asset("logo-completo-fundo-branco.png"), doc.leftMargin, topo, width=alt * 1600 / 993, height=alt, mask="auto")
-        cv.setFont("Inter-Regular", 8.5)
-        cv.setFillColor(P)
-        cv.drawString(doc.leftMargin, topo - 0.45 * cm, f"Pagamentos na lotérica – guias com vencimento em {data}")
-        cv.setStrokeColor(D)
-        cv.setLineWidth(1.2)
-        y = topo - 0.7 * cm
-        cv.line(doc.leftMargin, y, W - doc.rightMargin, y)
-        cv.setLineWidth(0.6)
-        cv.line(doc.leftMargin, 1.45 * cm, W - doc.rightMargin, 1.45 * cm)
-        cv.setFont("Inter-Light", 8)
-        cv.drawString(doc.leftMargin, 0.95 * cm, RODAPE)
-        cv.drawRightString(W - doc.rightMargin, 0.95 * cm, f"Página {doc.page}")
-        cv.restoreState()
-
-    total = sum(float(x.get("v") or 0) for x in itens)
-    linhas = [[Paragraph("Pago na lotérica", celb), Paragraph(rs(total), numb)],
-              [Paragraph(f"Cliente  ({len(itens)} guia{'s' if len(itens) != 1 else ''})", cab), Paragraph("Valor", cabn)]]
-    sty = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-           ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-           ("BACKGROUND", (0, 0), (-1, 0), DC), ("LINEBELOW", (0, 0), (-1, 0), 0.9, D), ("BACKGROUND", (0, 1), (-1, 1), P)]
-    for i, x in enumerate(itens, start=2):
-        linhas.append([Paragraph(x.get("c", ""), cel), Paragraph(rs(float(x.get("v") or 0)), num)])
-        sty.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
-        if i % 2:
-            sty.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
-    k = len(linhas)
-    linhas.append([Paragraph("Total pago na lotérica", celb), Paragraph(rs(total), numb)])
-    sty += [("BACKGROUND", (0, k), (-1, k), DC), ("LINEABOVE", (0, k), (-1, k), 0.9, D)]
-    tb = Table(linhas, colWidths=[12.4 * cm, 5.0 * cm], repeatRows=2)
-    tb.setStyle(TableStyle(sty))
-    partes = [tb]
-
-    # dinheiro que vai junto: cédulas (quantidade de cada uma), cheques e outros
-    folha = folha or {}
-    q = {nt: int(folha.get("notas", {}).get(str(nt)) or 0) for nt in notas}
-    outros = [x for x in folha.get("out", []) if float(x.get("v") or 0)]
-    if any(q.values()) or outros:
-        base_ = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 4),
-                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]
-        din = [[Paragraph("Dinheiro que vai junto", cab), Paragraph("Quantidade", cabn), Paragraph("Valor", cabn)]]
-        sd = base_ + [("BACKGROUND", (0, 0), (-1, 0), P)]
-        tot_din, ced = 0.0, 0
-        for nt in sorted(notas, reverse=True):
-            if not q[nt]:
-                continue
-            tot_din += nt * q[nt]
-            ced += q[nt]
-            din.append([Paragraph(f"Cédulas de R$ {nt},00", cel),
-                        Paragraph(f"{q[nt]} cédula{'s' if q[nt] != 1 else ''}", num), Paragraph(rs(nt * q[nt]), num)])
-        tot_out = 0.0
-        for x in outros:
-            v = float(x.get("v") or 0)
-            tot_out += v
-            rot = ("Cheque – " if x.get("t") == "cheque" else "") + (x.get("c") or "Outro pagamento")
-            din.append([Paragraph(rot, cel), Paragraph("", num), Paragraph(rs(v), num)])
-        for i in range(1, len(din)):
-            sd.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
-            if i % 2 == 0:
-                sd.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
-        k = len(din)
-        din.append([Paragraph("Total em dinheiro", cel), Paragraph(f"{ced} cédula{'s' if ced != 1 else ''}", num), Paragraph(rs(tot_din), num)])
-        if outros:
-            din.append([Paragraph("Cheques e outros", cel), Paragraph("", num), Paragraph(rs(tot_out), num)])
-        din.append([Paragraph("Total que vai junto", celb), Paragraph("", numb), Paragraph(rs(tot_din + tot_out), numb)])
-        dif = total - (tot_din + tot_out)
-        din.append([Paragraph("Diferença (lotérica – total que vai junto)", cel), Paragraph("", num),
-                    Paragraph(("- " if dif < 0 else "") + rs(abs(dif)), num)])
-        sd += [("BACKGROUND", (0, k), (-1, -1), DC), ("LINEABOVE", (0, k), (-1, k), 0.9, D),
-               ("LINEABOVE", (0, len(din) - 2), (-1, len(din) - 2), 0.9, D)]
-        td = Table(din, colWidths=[9.4 * cm, 3.4 * cm, 4.6 * cm])
-        td.setStyle(TableStyle(sd))
-        partes += [Spacer(1, 18), td]
-    doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm, topMargin=3.1 * cm,
-                            bottomMargin=2.0 * cm, title=f"Pagamentos na lotérica {data}", author=RODAPE)
-    doc.build(partes, onFirstPage=moldura, onLaterPages=moldura)
-
+    """Mesmo padrão da folha das guias, só com as guias pagas na lotérica: as guias à esquerda (total em cima),
+    à direita o que vai junto (cédulas com a quantidade, cheques, transferência) e o resumo."""
+    gerar_pdf_pagamentos(caminho, data, folha or {}, notas,
+                         titulo=f"Guias pagas na lotérica – vencimento em {data}",
+                         listas=[("Total lotérica", itens)], rotulo_total="Total Lotérica", separar=False)
 
 # ---------------------------------------------------------------- Excel
 def gerar_excel(caminho, extratos, txs, d, ajustes=()):

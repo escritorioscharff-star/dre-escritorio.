@@ -1,3 +1,4 @@
+Versão 2.4.4: PDF Lotérica no mesmo padrão da folha das guias; cheques sempre em uma linha nos PDFs.
 Versão 2.4.3: ao atualizar com o app aberto, ele reabre já logado (sem pedir a senha de novo).
 Versão 2.4.2: PDF Lotérica mostra o dinheiro que vai junto (quantidade de cada cédula, cheques, total e diferença).
 Versão 2.4.1: o aviso de atualização aparece logo depois da publicação (consulta a nuvem e a API do GitHub) e o app confere a cada 10 min.
