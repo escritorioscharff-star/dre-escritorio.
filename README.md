@@ -6,7 +6,7 @@ compartilhados entre os gestores pela nuvem (Supabase), com histórico de açõe
 
 ## Instalar (uma vez em cada computador)
 
-Baixe [Instalar-DRE-do-Escritorio.bat](https://raw.githubusercontent.com/escritorioscharff-star/dre-escritorio./main/Instalar-DRE-do-Escritorio.bat)
+Baixe [Instalar-DRE-do-Escritorio.bat](https://raw.githubusercontent.com/escritorioscharff-star/dre-escritorio/main/Instalar-DRE-do-Escritorio.bat)
 (botão direito > "Salvar link como") e dê dois cliques. Ele instala o Python se faltar,
 as bibliotecas e cria os atalhos.
 

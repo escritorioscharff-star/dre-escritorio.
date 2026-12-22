@@ -26,7 +26,10 @@ import zipfile
 from versao import VERSAO
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
-PADRAO = {"repo": "escritorioscharff-star/dre-escritorio.", "ramo": "main"}
+PADRAO = {"repo": "escritorioscharff-star/dre-escritorio", "ramo": "main"}
+# o repositório pode estar com ou sem o ponto no fim do nome: tenta os dois
+REPOS_ALTERNATIVOS = ("escritorioscharff-star/dre-escritorio", "escritorioscharff-star/dre-escritorio.")
+_repo_ok = None
 NAO_COPIAR = {".git", ".github", ".venv", "__pycache__", ".anterior", "dist", "build", "saida"}
 NAO_TROCAR = {"Desinstalar.bat"}           # arquivos criados pelo instalador nesta pasta
 
@@ -73,11 +76,27 @@ def _abrir(url, timeout):
         return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
 
 
-def _ler(caminho, timeout=15):
+def _repos():
     c = _cfg()
-    url = f"https://raw.githubusercontent.com/{c['repo']}/{c['ramo']}/{caminho}?t={int(time.time())}"
-    with _abrir(url, timeout) as r:
-        return r.read().decode("utf-8-sig")
+    lista = [_repo_ok] if _repo_ok else []
+    for r in (c["repo"],) + REPOS_ALTERNATIVOS:
+        if r and r not in lista:
+            lista.append(r)
+    return lista
+
+
+def _ler(caminho, timeout=15):
+    global _repo_ok
+    erro = None
+    for repo in _repos():
+        url = f"https://raw.githubusercontent.com/{repo}/{_cfg()['ramo']}/{caminho}?t={int(time.time())}"
+        try:
+            with _abrir(url, timeout) as r:
+                _repo_ok = repo
+                return r.read().decode("utf-8-sig")
+        except Exception as e:
+            erro = e
+    raise erro
 
 
 def checar():
@@ -95,10 +114,16 @@ def checar():
 
 def baixar(v):
     """Baixa o código da versão nova e devolve a pasta (temporária) com os arquivos já conferidos."""
-    c = _cfg()
-    url = f"https://codeload.github.com/{c['repo']}/zip/refs/heads/{c['ramo']}"
-    with _abrir(url, 120) as r:
-        dados = r.read()
+    dados, erro = None, None
+    for repo in _repos():
+        try:
+            with _abrir(f"https://codeload.github.com/{repo}/zip/refs/heads/{_cfg()['ramo']}", 120) as r:
+                dados = r.read()
+            break
+        except Exception as e:
+            erro = e
+    if dados is None:
+        raise erro
     destino = tempfile.mkdtemp(prefix="DRE-atualizacao-")
     with zipfile.ZipFile(io.BytesIO(dados)) as z:
         z.extractall(destino)

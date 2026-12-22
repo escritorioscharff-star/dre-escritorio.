@@ -27,7 +27,7 @@ Atualizações (não precisa reinstalar)
 - Os dados (%APPDATA%\DRE-RS) nunca são tocados. A versão anterior fica
   guardada na pasta .anterior do app.
 - Para lançar uma atualização: subir o código com a VERSAO maior em
-  versao.py na branch main do repositório escritorioscharff-star/dre-escritorio.
+  versao.py na branch main do repositório escritorioscharff-star/dre-escritorio
 - Diário da atualização: %APPDATA%\DRE-RS\atualizacao.log.
 
 Nuvem: dois gestores, mesmos dados (versão 2.0)
