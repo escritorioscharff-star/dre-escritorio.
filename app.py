@@ -20,6 +20,7 @@ from sincronia import Sincronia
 import backup as bk
 import banco
 import threading
+import time
 from versao import VERSAO
 import nucleo as n
 import relatorio as rel
@@ -1723,6 +1724,11 @@ class App(tk.Tk):
             try:
                 res["v"] = atu.checar()
                 atu.registrar(f"verificou: {'nova versão ' + res['v']['versao'] if res['v'] else 'já está na mais nova'}")
+                if res["v"] and getattr(self, "_pacote", (None, None))[0] != res["v"]["versao"]:
+                    try:                       # já deixa baixado: o "Atualizar" fica instantâneo
+                        self._pacote = (res["v"]["versao"], atu.baixar(res["v"]))
+                    except Exception as e:
+                        atu.registrar(f"pré-download falhou (tenta de novo ao atualizar): {e}")
             except Exception as e:
                 res["v"], res["erro"] = None, f"{type(e).__name__}: {e}"
                 atu.registrar(f"ERRO ao verificar: {res['erro']}")
@@ -1774,33 +1780,69 @@ class App(tk.Tk):
         else:
             self._instalar_ao_fechar = True
 
-    def _preparar_atualizacao(self):
-        self.salvar_tudo(aviso=False)
-        try:
-            self.sinc.envio_final()             # o que foi feito aqui sobe para a nuvem antes de fechar
-        except Exception:
-            pass
-        n.salvar_config(self.cfg)
-        bk.fazer_backup()
-        return atu.baixar(self.nova_versao)
-
     def atualizar_agora(self):
-        if not self.nova_versao:
+        if not self.nova_versao or getattr(self, "_atualizando", False):
             return
-        self.lbl_atu.configure(text="Baixando atualização...")
+        self._atualizando = True
+        v = self.nova_versao
+        jan = tk.Toplevel(self, bg=BRANCO)
+        jan.overrideredirect(True)
+        jan.transient(self)
+        tk.Frame(jan, bg=DOURADO, height=3).pack(fill="x")
+        tk.Label(jan, text=f"Atualizando para a versão {v['versao']}", bg=BRANCO, fg=PRETO, font=self.f_semi).pack(padx=28, pady=(18, 4))
+        passo = tk.Label(jan, text="Salvando...", bg=BRANCO, fg=MUDO, font=self.f_pq)
+        passo.pack(padx=28, pady=(0, 20))
+        jan.update_idletasks()
+        jan.geometry(f"+{self.winfo_rootx() + (self.winfo_width() - jan.winfo_width()) // 2}"
+                     f"+{self.winfo_rooty() + (self.winfo_height() - jan.winfo_height()) // 2}")
         self.configure(cursor="watch")
-        self.update()
+        self.lbl_atu.configure(text="Atualizando...")
+        t0 = time.time()
+        marca = lambda etapa: atu.registrar(f"{etapa} ({time.time() - t0:.1f}s)")
         try:
-            setup = self._preparar_atualizacao()
+            self.salvar_tudo(aviso=False)
+            n.salvar_config(self.cfg)
+            bk.fazer_backup(excel=False)          # só o banco (instantâneo); o Excel sai no backup normal
+            marca("salvou e fez backup")
         except Exception as e:
-            atu.registrar(f"ERRO ao baixar: {type(e).__name__}: {e}")
-            self.configure(cursor="")
-            self.lbl_atu.configure(text=f"Nova versão {self.nova_versao['versao']} disponível – Atualizar")
-            messagebox.showerror("Atualizar", f"Não consegui baixar a atualização: {e}\n\nTente de novo mais tarde.", parent=self)
-            return
-        atu.registrar(f"instalando {self.nova_versao['versao']}")
-        atu.instalar(setup, reabrir=True)
-        self.destroy()
+            atu.registrar(f"aviso antes de atualizar: {e}")
+        passo.configure(text="Enviando para a nuvem e preparando os arquivos...")
+        res = {}
+
+        def tarefa():
+            try:
+                try:
+                    self.sinc.envio_final()
+                except Exception:
+                    pass
+                marca("enviou para a nuvem")
+                pac = getattr(self, "_pacote", (None, None))
+                raiz = pac[1] if pac[0] == v["versao"] and pac[1] and os.path.isdir(pac[1]) else atu.baixar(v)
+                marca("pacote pronto")
+                atu.instalar(raiz, reabrir=True)
+                marca("instalou e mandou abrir de novo")
+            except Exception as e:
+                res["erro"] = e
+        th = threading.Thread(target=tarefa, daemon=True)
+        th.start()
+
+        def esperar():
+            if th.is_alive():
+                self.after(200, esperar)
+                return
+            if res.get("erro"):
+                atu.registrar(f"ERRO ao atualizar: {type(res['erro']).__name__}: {res['erro']}")
+                jan.destroy()
+                self.configure(cursor="")
+                self._atualizando = False
+                self.lbl_atu.configure(text=f"Nova versão {v['versao']} disponível – Atualizar")
+                messagebox.showerror("Atualizar", f"Não consegui atualizar: {res['erro']}\n\nO app continua na versão atual. "
+                                     "Tente de novo mais tarde.", parent=self)
+                return
+            passo.configure(text="Pronto! Abrindo o app de novo...")
+            jan.update()
+            self.after(300, self.destroy)
+        esperar()
 
     def ao_fechar(self):
         self.salvar_tudo(aviso=False)            # fechou sem querer? tudo fica guardado para a próxima vez
@@ -1815,7 +1857,9 @@ class App(tk.Tk):
             pass
         if self.nova_versao and self._instalar_ao_fechar:
             try:
-                atu.instalar(atu.baixar(self.nova_versao), reabrir=False)
+                pac = getattr(self, "_pacote", (None, None))
+                raiz = pac[1] if pac[0] == self.nova_versao["versao"] and pac[1] and os.path.isdir(pac[1]) else atu.baixar(self.nova_versao)
+                atu.instalar(raiz, reabrir=False)
             except Exception:
                 pass
         self.destroy()
