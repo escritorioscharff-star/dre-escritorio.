@@ -1,6 +1,8 @@
 name: Montar instalador .exe
 
 # Roda quando a versão (versao.py) muda na main, ou à mão pela aba Actions.
+# O nome do repositório termina em ponto e o Windows não cria a pasta padrão do GitHub com esse nome,
+# por isso o código é baixado numa pasta temporária (runner.temp\app) e tudo roda lá.
 on:
   push:
     branches: [main]
@@ -15,39 +17,35 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: app       # o nome do repositório termina em ponto, e o Windows não aceita pasta assim
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          path: app
+      - name: Baixar o código
+        run: git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}" app
 
       - name: Ler a versão
         id: v
-        shell: pwsh
         run: |
-          $v = (Get-Content versao.py -Raw) -replace '(?s).*VERSAO\s*=\s*"([^"]+)".*', '$1'
+          $v = (Get-Content app\versao.py -Raw) -replace '(?s).*VERSAO\s*=\s*"([^"]+)".*', '$1'
           "versao=$v" >> $env:GITHUB_OUTPUT
 
       - name: Montar o instalador
-        shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
-          & $iscc "/DVersao=${{ steps.v.outputs.versao }}" instalador.iss
+          & $iscc "/DVersao=${{ steps.v.outputs.versao }}" app\instalador.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
           name: instalador
-          path: app/saida/*.exe
+          path: ${{ runner.temp }}/app/saida/*.exe
 
       - name: Publicar na página de versões
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = "${{ steps.v.outputs.versao }}"
-          $exe = Get-ChildItem saida\*.exe | Select-Object -First 1
-          Copy-Item $exe.FullName saida\DRE-Escritorio-Instalador.exe
-          gh release delete "v$v" -y --cleanup-tag 2>$null
-          gh release create "v$v" saida\DRE-Escritorio-Instalador.exe $exe.FullName --title "DRE do Escritório $v" --notes-file NOVIDADES.md --latest
+          Copy-Item "app\saida\DRE-Escritorio-Instalador-$v.exe" app\saida\DRE-Escritorio-Instalador.exe
+          gh release delete "v$v" -y --cleanup-tag --repo "${{ github.repository }}" 2>$null
+          gh release create "v$v" app\saida\DRE-Escritorio-Instalador.exe "app\saida\DRE-Escritorio-Instalador-$v.exe" --repo "${{ github.repository }}" --title "DRE do Escritório $v" --notes-file app\NOVIDADES.md --latest
