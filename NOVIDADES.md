@@ -1,3 +1,4 @@
+Versão 2.4.1: o aviso de atualização aparece logo depois da publicação (consulta a nuvem e a API do GitHub) e o app confere a cada 10 min.
 Versão 2.4.0: Pagamentos – coluna "Pago em" (Lotérica/Banco) em cada guia, totais da lotérica e do banco, e botão "PDF Lotérica".
 Versão 2.3.4: corrige a sincronização entre os PCs (lançamentos não saíam do computador; mesmo usuário em dois PCs não atualizava a tela; confrontamento em vai-e-vem). Sincroniza a cada 15 s.
 Versão 2.3.3: usuários do banco antigo (só neste PC) passam para a nuvem no primeiro login, com a mesma senha.

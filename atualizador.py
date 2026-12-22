@@ -100,17 +100,61 @@ def _ler(caminho, timeout=15):
     raise erro
 
 
+def _versao_api(timeout=15):
+    """Versão pela API do GitHub (cache de no máximo 1 minuto, em vez dos 5 do endereço "raw")."""
+    global _repo_ok
+    for repo in _repos():
+        url = f"https://api.github.com/repos/{repo}/contents/versao.py?ref={_cfg()['ramo']}"
+        req = urllib.request.Request(url, headers={"User-Agent": "DRE-Escritorio", "Accept": "application/vnd.github.raw"})
+        try:
+            try:
+                r = urllib.request.urlopen(req, timeout=timeout)
+            except Exception as e:
+                if "CERTIFICATE" not in str(e).upper() and "SSL" not in str(e).upper():
+                    raise
+                import certifi
+                r = urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+            with r:
+                m = re.search(r'VERSAO\s*=\s*"([^"]+)"', r.read().decode("utf-8-sig"))
+            if m:
+                _repo_ok = repo
+                return m.group(1)
+        except Exception:
+            continue
+    return None
+
+
 def checar():
-    """{'versao', 'notas'} se houver versão mais nova no GitHub; senão None."""
-    m = re.search(r'VERSAO\s*=\s*"([^"]+)"', _ler("versao.py"))
-    if not m or _num(m.group(1)) <= _num(VERSAO):
-        return None
+    """{'versao', 'notas'} se houver versão mais nova; senão None.
+    Consulta a nuvem do escritório (na hora) e a API do GitHub (até 1 min); se as duas falharem, o endereço "raw"."""
+    achadas, notas = [], ""
     try:
-        notas = _ler("NOVIDADES.md").strip().splitlines()
-        notas = "\n".join(notas[:6])
+        import nuvem
+        if nuvem.ativa():
+            r = nuvem.rpc("dre_versao_app", timeout=10)
+            if r and r.get("versao"):
+                achadas.append(r["versao"])
+                notas = r.get("notas") or ""
     except Exception:
-        notas = ""
-    return {"versao": m.group(1), "notas": notas}
+        pass
+    v_api = _versao_api()
+    if v_api:
+        achadas.append(v_api)
+    if not achadas:
+        m = re.search(r'VERSAO\s*=\s*"([^"]+)"', _ler("versao.py"))
+        if m:
+            achadas.append(m.group(1))
+    if not achadas:
+        return None
+    nova = max(achadas, key=_num)
+    if _num(nova) <= _num(VERSAO):
+        return None
+    if not notas:
+        try:
+            notas = "\n".join(_ler("NOVIDADES.md").strip().splitlines()[:6])
+        except Exception:
+            notas = ""
+    return {"versao": nova, "notas": notas}
 
 
 def baixar(v):

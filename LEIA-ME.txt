@@ -19,7 +19,7 @@ abre o app. Não pede senha de administrador.
 
 Atualizações (não precisa reinstalar)
 -------------------------------------
-- Ao abrir, e depois a cada 30 minutos, o app confere se há versão nova no
+- Ao abrir, e depois a cada 10 minutos, o app confere se há versão nova no
   GitHub. Se houver, pergunta se quer atualizar: ele salva, envia para a
   nuvem, faz backup, troca os arquivos e abre de novo (menos de 1 minuto).
   Se responder Não, atualiza quando você fechar o app.

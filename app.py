@@ -1776,7 +1776,7 @@ class App(tk.Tk):
                 else:
                     messagebox.showinfo("Atualização", f"Você já tem a versão mais nova ({VERSAO}).", parent=self)
             if not manual:
-                self.after(30 * 60 * 1000, self._checar_versao)    # confere de novo a cada 30 min
+                self.after(10 * 60 * 1000, self._checar_versao)    # confere de novo a cada 10 min
         esperar()
 
     def procurar_atualizacao(self):
