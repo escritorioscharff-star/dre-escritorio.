@@ -45,7 +45,10 @@ jobs:
         run: |
           Set-Location $env:RUNNER_TEMP
           $exe = Get-ChildItem app\saida\*.exe | Select-Object -First 1
-          $p = Start-Process $exe.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=instalacao.log" -Wait -PassThru
+          # espera só o instalador (o -Wait esperaria também o app, que ele abre no fim)
+          $p = Start-Process $exe.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=instalacao.log" -PassThru
+          if (-not $p.WaitForExit(15 * 60 * 1000)) { throw "o instalador não terminou em 15 minutos" }
+          "instalador saiu com código $($p.ExitCode)"
           Get-Content instalacao.log -Tail 15
           Start-Sleep 5
           Get-Process pythonw -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
