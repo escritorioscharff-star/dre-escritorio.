@@ -1,11 +1,15 @@
 ﻿# Instalador do DRE do Escritório – instala TUDO o que o app precisa (Python incluído).
 # Roda pelo INSTALAR.bat. Não pede senha de administrador: instala só para o usuário do Windows.
-param([switch]$PausarNoErro)
+param([switch]$PausarNoErro, [switch]$NaoAbrir, [string]$Log)
 $ErrorActionPreference = "Stop"
-# Pelo instalador .exe (-PausarNoErro): se der erro, a janela fica aberta para ler a mensagem.
+# O instalador .exe chama com -NaoAbrir -Log <arquivo> (janela escondida): o andamento vai para o arquivo
+# e o .exe mostra o erro numa mensagem se o código de saída não for 0.
+if ($Log) { Start-Transcript -Path $Log -Force | Out-Null }
 trap {
-    if ($PausarNoErro) { Write-Host ""; Write-Host "ERRO: $_" -ForegroundColor Red; Read-Host "Algo deu errado. Tire um print desta janela e aperte Enter"; exit 1 }
-    break
+    Write-Host ""; Write-Host "ERRO: $_" -ForegroundColor Red
+    if ($Log) { try { Stop-Transcript | Out-Null } catch {} }
+    if ($PausarNoErro) { Read-Host "Algo deu errado. Tire um print desta janela e aperte Enter" }
+    exit 1
 }
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -146,4 +150,6 @@ Write-Host "  Pronto! $Nome $Versao instalado." -ForegroundColor Green
 Write-Host "  Abra pelo atalho na Área de Trabalho."
 Write-Host "  Seus dados e backups continuam onde estavam."
 Write-Host "==============================================" -ForegroundColor DarkYellow
-Start-Process -FilePath $vpyw -ArgumentList ('"' + $app + '"') -WorkingDirectory $Destino
+if (-not $NaoAbrir) { Start-Process -FilePath $vpyw -ArgumentList ('"' + $app + '"') -WorkingDirectory $Destino }
+if ($Log) { Stop-Transcript | Out-Null }
+exit 0
