@@ -579,11 +579,13 @@ class PlanilhaGrade(tk.Frame):
     """Tabela que funciona como planilha: cada célula já é um campo para digitar.
     - Enter desce para a linha de baixo, Tab vai para a próxima célula, setas sobem/descem.
     - Sempre sobram linhas em branco no fim; apagar o conteúdo de uma linha tira ela da lista.
-    colunas: [(titulo, tipo, largura)] com tipo "texto", "valor" ou "tipo" (Cheque/Outro, clicar alterna)."""
+    colunas: [(titulo, tipo, largura)] com tipo "texto", "valor" ou "tipo" (lista de opções, ex.: Cheque/Outro).
+    opcoes: as opções da coluna "tipo"; padrao: a que uma linha nova recebe."""
 
     LINHA = "#E6E0D6"
 
-    def __init__(self, pai, app, colunas, ao_mudar, sobra=6):
+    def __init__(self, pai, app, colunas, ao_mudar, sobra=6, opcoes=("Cheque", "Outro"), padrao="Outro"):
+        self.opcoes, self.padrao = tuple(opcoes), padrao
         super().__init__(pai, bg=BRANCO)
         self.app, self.colunas, self.ao_mudar, self.sobra = app, colunas, ao_mudar, sobra
         cab = tk.Frame(self, bg=PRETO)
@@ -703,17 +705,17 @@ class PlanilhaGrade(tk.Frame):
             linha = self.cels[r]
             tem = any(linha[i][1].get().strip() for i in range(len(linha)) if i not in tp)
             if tem and not linha[tp[0]][1].get():
-                linha[tp[0]][1].set("Outro")
+                linha[tp[0]][1].set(self.padrao)
         self._mudou()
 
     def _col_tipo(self):
         return [i for i, (_, t, _) in enumerate(self.colunas) if t == "tipo"][0]
 
     def _menu_tipo(self, r, e):
-        """Clique na célula Tipo: abre a lista para escolher Cheque ou Outro (vale também para linha nova)."""
+        """Clique na célula da lista: abre as opções da coluna (vale também para linha nova)."""
         m = tk.Menu(self, tearoff=0, font=self.app.f_txt, bg=BRANCO, fg=PRETO, activebackground=SELEC,
                     activeforeground=PRETO, bd=0)
-        for t in ("Cheque", "Outro"):
+        for t in self.opcoes:
             m.add_command(label=t, command=lambda t=t: self._definir_tipo(r, t))
         m.tk_popup(e.x_root, e.y_root)
         return "break"
@@ -728,7 +730,8 @@ class PlanilhaGrade(tk.Frame):
 
     def _alternar_tipo(self, r):
         v = self.cels[r][self._col_tipo()][1]
-        self._definir_tipo(r, "Cheque" if v.get() != "Cheque" else "Outro")
+        i = self.opcoes.index(v.get()) if v.get() in self.opcoes else -1
+        self._definir_tipo(r, self.opcoes[(i + 1) % len(self.opcoes)])
 
     def linhas(self):
         out = []
@@ -1900,16 +1903,22 @@ class App(tk.Tk):
         Botao(bar, "Abrir relatórios", self.abrir_relatorios_pag, "suave", self.f_med).pack(side="left")
         Botao(bar, "Novo relatório", self.novo_relatorio_pag, "primario", self.f_semi).pack(side="left", padx=(6, 0))
         Botao(bar, "Gerar PDF", self.pdf_pagamentos, "suave", self.f_med).pack(side="left", padx=(6, 0))
+        Botao(bar, "PDF Lotérica", self.pdf_loterica, "suave", self.f_med).pack(side="left", padx=(6, 0))
         Botao(bar, "Excluir", self.excluir_data_pag, "texto", self.f_med).pack(side="left", padx=(2, 0))
         self.lbl_pg_vazio = tk.Label(bar, text="", bg=BRANCO, fg=MUDO, font=self.f_pq)
         self.lbl_pg_vazio.pack(side="left", padx=6)
-        res = tk.Frame(bar, bg=CLARO, padx=10, pady=6)        # Total Guias · Total Pagamentos · Diferença
+        res = tk.Frame(bar, bg=CLARO, padx=10, pady=3)        # Lotérica · Banco / Total Guias · Total Pagamentos · Diferença
         res.pack(side="right")
         self.lbl_pg_res = {}
-        for k, t in (("g", "Total Guias"), ("p", "Total Pagamentos"), ("d", "Diferença")):
-            tk.Label(res, text=t, bg=CLARO, fg=MUDO, font=self.f_pq).pack(side="left", padx=(10 if k != "g" else 0, 4))
-            self.lbl_pg_res[k] = tk.Label(res, text="R$ 0,00", bg=CLARO, fg=PRETO, font=self.f_semi)
-            self.lbl_pg_res[k].pack(side="left")
+        for linha, itens in ((0, (("lot", "Lotérica"), ("bco", "Banco"))),
+                             (1, (("g", "Guias"), ("p", "Pagamentos"), ("d", "Diferença")))):
+            fr = tk.Frame(res, bg=CLARO)
+            fr.pack(anchor="e")
+            for i, (k, t) in enumerate(itens):
+                tk.Label(fr, text=t, bg=CLARO, fg=MUDO, font=self.f_pq).pack(side="left", padx=(10 if i else 0, 4))
+                self.lbl_pg_res[k] = tk.Label(fr, text="R$ 0,00", bg=CLARO, fg=PRETO,
+                                              font=self.f_semi)
+                self.lbl_pg_res[k].pack(side="left")
 
         corpo = tk.Frame(f, bg=BRANCO)
         corpo.pack(fill="both", expand=True)
@@ -1926,8 +1935,9 @@ class App(tk.Tk):
             tk.Label(tot, text="Total (Ricardo):" if lst == "l1" else "Total", bg=CLARO, fg=PRETO, font=self.f_semi).pack(side="left")
             self.lbl_pg_tot[lst] = tk.Label(tot, text="R$ 0,00", bg=CLARO, fg=PRETO, font=self.f_semi)
             self.lbl_pg_tot[lst].pack(side="right")
-            g_ = PlanilhaGrade(box, self, [("Cliente", "texto", 62), ("Guias", "valor", 38)],
-                               lambda linhas, l=lst: self._grade_pag_mudou(l, linhas), sobra=8)
+            g_ = PlanilhaGrade(box, self, [("Cliente", "texto", 50), ("Guias", "valor", 30), ("Pago em", "tipo", 20)],
+                               lambda linhas, l=lst: self._grade_pag_mudou(l, linhas), sobra=8,
+                               opcoes=("Lotérica", "Banco"), padrao="Lotérica")
             g_.pack(fill="both", expand=True, pady=(2, 0))
             self.grade_pg[lst] = g_
 
@@ -2037,7 +2047,8 @@ class App(tk.Tk):
         if base:
             for k in ("l1", "l2"):
                 if r["clientes"]:
-                    novo[k] = [{"c": x.get("c", ""), "v": float(x.get("v") or 0) if r["valores"] else 0.0} for x in base.get(k, [])]
+                    novo[k] = [{"c": x.get("c", ""), "v": float(x.get("v") or 0) if r["valores"] else 0.0,
+                                "p": x.get("p", "loterica")} for x in base.get(k, [])]
             if r["pagamentos"]:
                 novo["notas"] = dict(base.get("notas", {}))
                 novo["out"] = [dict(x) for x in base.get("out", [])]
@@ -2075,6 +2086,39 @@ class App(tk.Tk):
         aviso = (f"\n\nLivro Caixa: saída de R$ {n.brl(lanc, False)} lançada (\"Pagamento de guias – venc. {data}\")."
                  if lanc else "")
         if messagebox.askyesno("Pronto", f"PDF salvo.{aviso}\n\nQuer abrir o PDF agora para imprimir?", parent=self):
+            try:
+                if sys.platform == "win32":
+                    os.startfile(arq)
+                else:
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", arq])
+            except Exception:
+                pass
+
+    def pdf_loterica(self):
+        """Relatório só das guias pagas na lotérica (das duas listas), com o total."""
+        f, data = self.pg_folha(), self.v_pg_data.get()
+        if f is None:
+            messagebox.showinfo("PDF Lotérica", "Abra ou crie um relatório primeiro.", parent=self)
+            return
+        itens = [x for k in ("l1", "l2") for x in f.get(k, []) if x.get("p") != "banco" and (x.get("c") or x.get("v"))]
+        if not itens:
+            messagebox.showinfo("PDF Lotérica", "Nenhuma guia marcada como paga na lotérica neste relatório.", parent=self)
+            return
+        arq = filedialog.asksaveasfilename(title="Salvar pagamentos na lotérica em PDF", defaultextension=".pdf",
+                                           initialfile=f"Loterica {data.replace('/', '-')}.pdf", filetypes=[("PDF", "*.pdf")])
+        if not arq:
+            return
+        try:
+            rel.gerar_pdf_loterica(arq, data, itens)
+            total = round(sum(float(x.get("v") or 0) for x in itens), 2)
+            self.registrar("gerou o PDF da lotérica", f"Pagamentos (guias) {data}", {"guias": len(itens), "total": total})
+        except PermissionError:
+            messagebox.showerror("PDF Lotérica", "O arquivo está aberto em outro programa. Feche e tente de novo.", parent=self)
+            return
+        except Exception as e:
+            messagebox.showerror("PDF Lotérica", f"Não consegui gerar o PDF: {e}", parent=self)
+            return
+        if messagebox.askyesno("Pronto", "PDF salvo.\n\nQuer abrir o PDF agora para imprimir?", parent=self):
             try:
                 if sys.platform == "win32":
                     os.startfile(arq)
@@ -2134,8 +2178,8 @@ class App(tk.Tk):
                 t, c, v = vals
                 novo.append({"t": "cheque" if t == "Cheque" else "outro", "c": c, "v": self._valor(v) if v else 0.0})
             else:
-                c, v = vals
-                novo.append({"c": c, "v": self._valor(v) if v else 0.0})
+                c, v, p = vals
+                novo.append({"c": c, "v": self._valor(v) if v else 0.0, "p": "banco" if p == "Banco" else "loterica"})
         if novo != f[lst]:
             f[lst] = novo
             self.salvar()
@@ -2171,6 +2215,9 @@ class App(tk.Tk):
         outros = sum(float(x.get("v") or 0) for x in f["out"] if x.get("t") != "cheque")
         tp += chq + outros
         self.lbl_pg_chq.configure(text=f"Cheques R$ {n.brl(chq, False)} · Outros R$ {n.brl(outros, False)}" if f["out"] else "")
+        lot = sum(float(x.get("v") or 0) for k in ("l1", "l2") for x in f[k] if x.get("p") != "banco")
+        self.lbl_pg_res["lot"].configure(text=f"R$ {n.brl(lot, False)}")
+        self.lbl_pg_res["bco"].configure(text=f"R$ {n.brl(tg - lot, False)}")
         self.lbl_pg_res["g"].configure(text=f"R$ {n.brl(tg, False)}")
         self.lbl_pg_res["p"].configure(text=f"R$ {n.brl(tp, False)}")
         dif = round(tg - tp, 2)
@@ -2190,7 +2237,8 @@ class App(tk.Tk):
             for x in (f or {}).get(lst, []):
                 v = float(x.get("v") or 0)
                 vt = n.brl(v, False) if v else ""
-                linhas.append([("Cheque" if x.get("t") == "cheque" else "Outro"), x.get("c", ""), vt] if lst == "out" else [x.get("c", ""), vt])
+                linhas.append([("Cheque" if x.get("t") == "cheque" else "Outro"), x.get("c", ""), vt] if lst == "out"
+                              else [x.get("c", ""), vt, "Banco" if x.get("p") == "banco" else "Lotérica"])
             g_.carregar(linhas)
         self._pg_carregando = True
         for nota in self.NOTAS_PAG:

@@ -188,7 +188,8 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
         data_ = [[Paragraph(rotulo, celb), Paragraph(rs(t), numb)], [Paragraph("Cliente", cab), Paragraph("Guias", cabn)]]
         sty = base + [("BACKGROUND", (0, 0), (-1, 0), DC), ("LINEBELOW", (0, 0), (-1, 0), 0.9, D), ("BACKGROUND", (0, 1), (-1, 1), P)]
         for i, x in enumerate(lst, start=2):
-            data_.append([Paragraph(x.get("c", ""), cel), Paragraph(rs(float(x.get("v") or 0)), num)])
+            nome = x.get("c", "") + ("  <font size=7 color='#7A6F68'>(banco)</font>" if x.get("p") == "banco" else "")
+            data_.append([Paragraph(nome, cel), Paragraph(rs(float(x.get("v") or 0)), num)])
             sty.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
             if i % 2:
                 sty.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
@@ -221,12 +222,16 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
 
     tg = t1 + t2
     dif = tg - tp
-    res = Table([[Paragraph("Total Guias", celb), Paragraph(rs(tg), numb)],
+    lot = sum(float(x.get("v") or 0) for k in ("l1", "l2") for x in folha.get(k, []) if x.get("p") != "banco")
+    res = Table([[Paragraph("Pago na lotérica", cel), Paragraph(rs(lot), num)],
+                 [Paragraph("Pago no banco", cel), Paragraph(rs(tg - lot), num)],
+                 [Paragraph("Total Guias", celb), Paragraph(rs(tg), numb)],
                  [Paragraph("Total Pagamentos", cel), Paragraph(rs(tp), num)],
                  [Paragraph("Diferença", celb), Paragraph(("- " if dif < 0 else "") + rs(abs(dif)), numb)]],
                 colWidths=[4.6 * cm, 3.8 * cm])
-    res.setStyle(TableStyle(base + [("BACKGROUND", (0, 0), (-1, -1), DC), ("LINEABOVE", (0, 2), (-1, 2), 0.9, D),
-                                    ("LINEBELOW", (0, 0), (-1, 0), 0.3, CZ)]))
+    res.setStyle(TableStyle(base + [("BACKGROUND", (0, 0), (-1, -1), DC), ("LINEABOVE", (0, 4), (-1, 4), 0.9, D),
+                                    ("LINEBELOW", (0, 0), (-1, 0), 0.3, CZ), ("LINEBELOW", (0, 1), (-1, 1), 0.9, D),
+                                    ("LINEBELOW", (0, 2), (-1, 2), 0.3, CZ)]))
 
     esq = Table([[g1], [Spacer(1, 10)], [g2]], colWidths=[8.4 * cm])
     dir_ = Table([[pg], [Spacer(1, 10)], [res]], colWidths=[8.4 * cm])
@@ -240,6 +245,64 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
     doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm, topMargin=3.1 * cm,
                             bottomMargin=2.0 * cm, title=f"Guias com vencimento em {data}", author=RODAPE)
     doc.build([folha_], onFirstPage=moldura, onLaterPages=moldura)
+
+
+def gerar_pdf_loterica(caminho, data, itens):
+    """Relatório só das guias pagas na lotérica: Cliente | Valor, com a quantidade e o total."""
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.enums import TA_RIGHT
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    registrar_inter()
+    P, D, B, DC, CZ = HexColor(PRETO), HexColor(DOURADO), HexColor(BRANCO), HexColor(DOURADO_CLARO), HexColor(CINZA)
+    st = lambda nome, f, tam, cor=P, **k: ParagraphStyle(nome, fontName=f"Inter-{f}", fontSize=tam, leading=tam * 1.25, textColor=cor, **k)
+    cel, celb = st("c", "Light", 10), st("cb", "Black", 10.5)
+    num, numb = st("n", "Light", 10, alignment=TA_RIGHT), st("nb", "Black", 10.5, alignment=TA_RIGHT)
+    cab, cabn = st("h", "Regular", 9, B), st("hn", "Regular", 9, B, alignment=TA_RIGHT)
+    rs = lambda v: f"R$ {n.brl(v, False)}" if v else "R$ –"
+
+    def moldura(cv, doc):
+        W, H = doc.pagesize
+        cv.saveState()
+        alt = 1.2 * cm
+        topo = H - 0.8 * cm - alt
+        cv.drawImage(asset("logo-completo-fundo-branco.png"), doc.leftMargin, topo, width=alt * 1600 / 993, height=alt, mask="auto")
+        cv.setFont("Inter-Regular", 8.5)
+        cv.setFillColor(P)
+        cv.drawString(doc.leftMargin, topo - 0.45 * cm, f"Pagamentos na lotérica – guias com vencimento em {data}")
+        cv.setStrokeColor(D)
+        cv.setLineWidth(1.2)
+        y = topo - 0.7 * cm
+        cv.line(doc.leftMargin, y, W - doc.rightMargin, y)
+        cv.setLineWidth(0.6)
+        cv.line(doc.leftMargin, 1.45 * cm, W - doc.rightMargin, 1.45 * cm)
+        cv.setFont("Inter-Light", 8)
+        cv.drawString(doc.leftMargin, 0.95 * cm, RODAPE)
+        cv.drawRightString(W - doc.rightMargin, 0.95 * cm, f"Página {doc.page}")
+        cv.restoreState()
+
+    total = sum(float(x.get("v") or 0) for x in itens)
+    linhas = [[Paragraph("Pago na lotérica", celb), Paragraph(rs(total), numb)],
+              [Paragraph(f"Cliente  ({len(itens)} guia{'s' if len(itens) != 1 else ''})", cab), Paragraph("Valor", cabn)]]
+    sty = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+           ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+           ("BACKGROUND", (0, 0), (-1, 0), DC), ("LINEBELOW", (0, 0), (-1, 0), 0.9, D), ("BACKGROUND", (0, 1), (-1, 1), P)]
+    for i, x in enumerate(itens, start=2):
+        linhas.append([Paragraph(x.get("c", ""), cel), Paragraph(rs(float(x.get("v") or 0)), num)])
+        sty.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
+        if i % 2:
+            sty.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
+    k = len(linhas)
+    linhas.append([Paragraph("Total pago na lotérica", celb), Paragraph(rs(total), numb)])
+    sty += [("BACKGROUND", (0, k), (-1, k), DC), ("LINEABOVE", (0, k), (-1, k), 0.9, D)]
+    tb = Table(linhas, colWidths=[12.4 * cm, 5.0 * cm], repeatRows=2)
+    tb.setStyle(TableStyle(sty))
+    doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm, topMargin=3.1 * cm,
+                            bottomMargin=2.0 * cm, title=f"Pagamentos na lotérica {data}", author=RODAPE)
+    doc.build([tb], onFirstPage=moldura, onLaterPages=moldura)
 
 
 # ---------------------------------------------------------------- Excel
