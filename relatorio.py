@@ -247,8 +247,9 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas):
     doc.build([folha_], onFirstPage=moldura, onLaterPages=moldura)
 
 
-def gerar_pdf_loterica(caminho, data, itens):
-    """Relatório só das guias pagas na lotérica: Cliente | Valor, com a quantidade e o total."""
+def gerar_pdf_loterica(caminho, data, itens, folha=None, notas=()):
+    """Relatório só das guias pagas na lotérica: Cliente | Valor, com a quantidade e o total,
+    e o dinheiro que vai junto (quantidade de cada cédula, cheques e outros)."""
     from reportlab.lib.colors import HexColor
     from reportlab.lib.enums import TA_RIGHT
     from reportlab.lib.pagesizes import A4
@@ -300,9 +301,51 @@ def gerar_pdf_loterica(caminho, data, itens):
     sty += [("BACKGROUND", (0, k), (-1, k), DC), ("LINEABOVE", (0, k), (-1, k), 0.9, D)]
     tb = Table(linhas, colWidths=[12.4 * cm, 5.0 * cm], repeatRows=2)
     tb.setStyle(TableStyle(sty))
+    partes = [tb]
+
+    # dinheiro que vai junto: cédulas (quantidade de cada uma), cheques e outros
+    folha = folha or {}
+    q = {nt: int(folha.get("notas", {}).get(str(nt)) or 0) for nt in notas}
+    outros = [x for x in folha.get("out", []) if float(x.get("v") or 0)]
+    if any(q.values()) or outros:
+        base_ = [("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TOPPADDING", (0, 0), (-1, -1), 4),
+                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4), ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]
+        din = [[Paragraph("Dinheiro que vai junto", cab), Paragraph("Quantidade", cabn), Paragraph("Valor", cabn)]]
+        sd = base_ + [("BACKGROUND", (0, 0), (-1, 0), P)]
+        tot_din, ced = 0.0, 0
+        for nt in sorted(notas, reverse=True):
+            if not q[nt]:
+                continue
+            tot_din += nt * q[nt]
+            ced += q[nt]
+            din.append([Paragraph(f"Cédulas de R$ {nt},00", cel),
+                        Paragraph(f"{q[nt]} cédula{'s' if q[nt] != 1 else ''}", num), Paragraph(rs(nt * q[nt]), num)])
+        tot_out = 0.0
+        for x in outros:
+            v = float(x.get("v") or 0)
+            tot_out += v
+            rot = ("Cheque – " if x.get("t") == "cheque" else "") + (x.get("c") or "Outro pagamento")
+            din.append([Paragraph(rot, cel), Paragraph("", num), Paragraph(rs(v), num)])
+        for i in range(1, len(din)):
+            sd.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
+            if i % 2 == 0:
+                sd.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
+        k = len(din)
+        din.append([Paragraph("Total em dinheiro", cel), Paragraph(f"{ced} cédula{'s' if ced != 1 else ''}", num), Paragraph(rs(tot_din), num)])
+        if outros:
+            din.append([Paragraph("Cheques e outros", cel), Paragraph("", num), Paragraph(rs(tot_out), num)])
+        din.append([Paragraph("Total que vai junto", celb), Paragraph("", numb), Paragraph(rs(tot_din + tot_out), numb)])
+        dif = total - (tot_din + tot_out)
+        din.append([Paragraph("Diferença (lotérica – total que vai junto)", cel), Paragraph("", num),
+                    Paragraph(("- " if dif < 0 else "") + rs(abs(dif)), num)])
+        sd += [("BACKGROUND", (0, k), (-1, -1), DC), ("LINEABOVE", (0, k), (-1, k), 0.9, D),
+               ("LINEABOVE", (0, len(din) - 2), (-1, len(din) - 2), 0.9, D)]
+        td = Table(din, colWidths=[9.4 * cm, 3.4 * cm, 4.6 * cm])
+        td.setStyle(TableStyle(sd))
+        partes += [Spacer(1, 18), td]
     doc = SimpleDocTemplate(caminho, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm, topMargin=3.1 * cm,
                             bottomMargin=2.0 * cm, title=f"Pagamentos na lotérica {data}", author=RODAPE)
-    doc.build([tb], onFirstPage=moldura, onLaterPages=moldura)
+    doc.build(partes, onFirstPage=moldura, onLaterPages=moldura)
 
 
 # ---------------------------------------------------------------- Excel

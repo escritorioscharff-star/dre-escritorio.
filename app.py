@@ -2109,7 +2109,7 @@ class App(tk.Tk):
         if not arq:
             return
         try:
-            rel.gerar_pdf_loterica(arq, data, itens)
+            rel.gerar_pdf_loterica(arq, data, itens, f, self.NOTAS_PAG)
             total = round(sum(float(x.get("v") or 0) for x in itens), 2)
             self.registrar("gerou o PDF da lotérica", f"Pagamentos (guias) {data}", {"guias": len(itens), "total": total})
         except PermissionError:
