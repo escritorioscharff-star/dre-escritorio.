@@ -118,6 +118,22 @@ def _hash(v):
     return hashlib.sha1(json.dumps(v, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
 
 
+def dividir_chave(chave):
+    """Corta a chave só nos níveis certos: o último pedaço pode ter "|" (ex.: confrontamento "data|descrição|valor")."""
+    p = chave.split(SEP, 2)
+    if p[0] == "cfg" and len(p) > 2:
+        return ["cfg", p[1]] + p[2].split(SEP, max(DIVIDIR.get(p[1], 1) - 1, 0))
+    return chave.split(SEP, 1) if p[0] == "mes" else p
+
+
+def limpar_lixo(cfg):
+    """Remove do confrontamento as entradas gravadas errado por versões antigas (dicionário no lugar da lista)."""
+    c = cfg.get("confrontos")
+    if isinstance(c, dict):
+        for k in [k for k, v in c.items() if isinstance(v, dict)]:
+            c.pop(k, None)
+
+
 def partes_do_config(cfg):
     out = {}
 
@@ -145,7 +161,7 @@ def partes_locais(cfg):
 
 def aplicar_parte(cfg, chave, valor, excluir=False):
     """Coloca (ou tira) uma parte no config / nos meses salvos deste computador."""
-    nivel = chave.split(SEP)
+    nivel = dividir_chave(chave)
     if nivel[0] == "mes":
         import nucleo as n
         if excluir:
@@ -174,7 +190,7 @@ def aplicar_parte(cfg, chave, valor, excluir=False):
 
 def descrever(chave):
     """Nome amigável de uma parte, para o histórico e os avisos."""
-    p = chave.split(SEP)
+    p = dividir_chave(chave)
     mes = lambda s: f"{s[5:7]}/{s[:4]}" if len(s) == 7 and s[4] == "-" else s
     data = lambda s: f"{s[8:10]}/{s[5:7]}/{s[:4]}" if len(s) == 10 and s[4] == "-" else s
     if p[0] == "mes":
@@ -305,7 +321,9 @@ def juntar(base, local, remoto):
     if isinstance(local, list) and isinstance(remoto, list):
         bl = base if isinstance(base, list) else []
         s = lambda x: json.dumps(x, sort_keys=True, ensure_ascii=False, default=str)
-        cb, cl = Counter(s(x) for x in bl), Counter(s(x) for x in local)
+        cl, cr = Counter(s(x) for x in local), Counter(s(x) for x in remoto)
+        # sem o "último enviado" (base desconhecida): o que os dois lados têm em comum já existia
+        cb = Counter(s(x) for x in bl) if isinstance(base, list) else cl & cr
         tirar = {k: cb[k] - cl[k] for k in cb if cb[k] > cl[k]}       # linhas excluídas aqui
         out = []
         for x in remoto:
@@ -433,4 +451,14 @@ def esquecer_token(usuario):
         with open(_arq_sessoes(), "w", encoding="utf-8") as f:
             json.dump(s, f)
     except (OSError, ValueError):
+        pass
+
+
+def registrar_erro(msg):
+    """Diário de problemas da sincronização: %APPDATA%\\DRE-RS\\nuvem.log."""
+    try:
+        import datetime
+        with open(os.path.join(banco.pasta(), "nuvem.log"), "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%d/%m/%Y %H:%M:%S}  {msg}\n")
+    except OSError:
         pass

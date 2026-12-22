@@ -49,7 +49,7 @@ NO COMPUTADOR DA SUZANE
 NO DIA A DIA
 - Login com nome de usuário e senha. Sem internet, entra com o último login
   usado naquele computador e as alterações sobem quando a internet voltar.
-- A cada 30 segundos o app envia e recebe as mudanças. Quando o outro gestor
+- A cada 15 segundos o app envia e recebe as mudanças. Quando o outro gestor
   salva algo (ou salva/fecha o mês), aparece um aviso e a tela se atualiza.
 - Se os dois mexerem na mesma coisa ao mesmo tempo, as duas mudanças são
   juntadas (ex.: cada um lançou uma linha no Livro Caixa: ficam as duas).

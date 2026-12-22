@@ -1,3 +1,5 @@
+Versão 2.3.4: corrige a sincronização entre os PCs (lançamentos não saíam do computador; mesmo usuário em dois PCs não atualizava a tela; confrontamento em vai-e-vem). Sincroniza a cada 15 s.
+Versão 2.3.3: usuários do banco antigo (só neste PC) passam para a nuvem no primeiro login, com a mesma senha.
 Versão 2.3.2: corrige a atualização que travava (fontes em uso pelo Windows).
 Versão 2.3.1: atualização mais rápida (baixa antes, em segundo plano) e janela com o andamento.
 Versão 2.3.0: "Resultado líquido do mês" em estilo vidro (glassmorphism).

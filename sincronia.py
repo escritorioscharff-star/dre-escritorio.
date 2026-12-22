@@ -1,4 +1,5 @@
 """Sincronização do app com a nuvem (roda em segundo plano, sem travar a tela)."""
+import copy
 import datetime
 import json
 import queue
@@ -11,7 +12,7 @@ import banco
 import nucleo as n
 import nuvem as nv
 
-INTERVALO = 30000      # ms entre sincronizações
+INTERVALO = 15000      # ms entre sincronizações
 
 
 class Sincronia:
@@ -91,7 +92,7 @@ class Sincronia:
                     dif = nv.diferenca(est["base"].get(ch), val)
                     if not nv.irrelevante(dif) and not ch.startswith("mes" + nv.SEP):   # meses: o app já registra "salvou o mês"
                         nv.enfileirar_acao("incluiu" if est["base"].get(ch) is None else "alterou", nv.descrever(ch), dif)
-                    est["versoes"][ch], est["base"][ch] = r["versao"], val
+                    est["versoes"][ch], est["base"][ch] = r["versao"], copy.deepcopy(val)
             nv.gravar_estado(est)
             nv.enviar_acoes(self.token)
         except nv.ErroNuvem:
@@ -111,6 +112,14 @@ class Sincronia:
             return
         self._status("conectando...")
         if self.estado.get("iniciado"):
+            if not self.estado.get("conferido_234"):
+                # Até a 2.3.3 o "último enviado" podia mudar junto com os dados da tela, e lançamentos ficavam presos
+                # no computador. Uma vez só: esquece o "último enviado"; o ciclo envia o que está aqui e, se a nuvem
+                # tiver mudado, junta os dois lados (sem apagar o que só um deles tem).
+                self.estado["base"] = {}
+                self.estado["conferido_234"] = True
+                nv.gravar_estado(self.estado)
+                nv.registrar_erro("conferência única da 2.3.4: reenviando e juntando os dados deste computador")
             self.ciclo()
             return
         self.ocupado = True
@@ -162,8 +171,9 @@ class Sincronia:
                     return self._erro(erro)
                 for ch, val in envios:
                     self.estado["versoes"][ch] = res[ch]["versao"]
-                    self.estado["base"][ch] = val
+                    self.estado["base"][ch] = copy.deepcopy(val)
                 self.estado["iniciado"] = True
+                self.estado["conferido_234"] = True
                 nv.gravar_estado(self.estado)
                 app.registrar("enviou os dados iniciais para a nuvem", None,
                               {"partes": len(envios), "meses": [k[4:] for k in banco.chaves("mes:")]})
@@ -189,7 +199,7 @@ class Sincronia:
         desde = None
         for ch, r in remotos.items():
             if not r["excluido"]:
-                nv.aplicar_parte(novo_cfg, ch, r["dados"])
+                nv.aplicar_parte(novo_cfg, ch, copy.deepcopy(r["dados"]))
                 self.estado["base"][ch] = r["dados"]
             self.estado["versoes"][ch] = r["versao"]
             desde = max(desde or r["atualizado_em"], r["atualizado_em"])
@@ -198,6 +208,7 @@ class Sincronia:
         app.cfg = n.carregar_config()        # completa o que faltar com os padrões
         self.estado["desde"] = desde
         self.estado["iniciado"] = True
+        self.estado["conferido_234"] = True
         nv.gravar_estado(self.estado)
         app.recarregar_da_nuvem(set(remotos))
         self.ciclo()
@@ -229,39 +240,44 @@ class Sincronia:
         if erro:
             return self._erro(erro)
         app, est = self.app, self.estado
+        nv.limpar_lixo(app.cfg)
         locais = nv.partes_locais(app.cfg)
-        mudou, juntados, desde = [], [], est.get("desde")
+        aplicados, juntados, desde = [], [], est.get("desde")
         meu_nome = (app.usuario or {}).get("nome")
         for r in linhas:
             ch, v = r["chave"], r["versao"]
             desde = max(desde or r["atualizado_em"], r["atualizado_em"])
             if v <= est["versoes"].get(ch, 0):
                 continue
-            base, local = est["base"].get(ch), locais.get(ch)
-            remoto = None if r["excluido"] else r["dados"]
-            if local == base:
-                resultado = remoto
-            elif remoto is None:
-                resultado = local                   # excluído lá, mas mexido aqui: fica (vai de novo)
-            else:
-                resultado = nv.juntar(base, local, remoto)
-                juntados.append(nv.descrever(ch))
-            nv.aplicar_parte(app.cfg, ch, resultado, excluir=resultado is None)
-            est["versoes"][ch] = v
-            if remoto is None:
-                est["base"].pop(ch, None)
-            else:
-                est["base"][ch] = remoto
-            if r.get("autor") != meu_nome or juntados:
-                mudou.append((ch, r.get("autor") or "outro usuário"))
+            try:
+                base, local = est["base"].get(ch), locais.get(ch)
+                remoto = None if r["excluido"] else r["dados"]
+                if local == base:
+                    resultado = remoto
+                elif remoto is None:
+                    resultado = local                   # excluído lá, mas mexido aqui: fica (vai de novo)
+                else:
+                    resultado = nv.juntar(base, local, remoto)
+                    juntados.append(nv.descrever(ch))
+                nv.aplicar_parte(app.cfg, ch, copy.deepcopy(resultado), excluir=resultado is None)
+                est["versoes"][ch] = v
+                if remoto is None:
+                    est["base"].pop(ch, None)
+                else:
+                    est["base"][ch] = copy.deepcopy(remoto)
+                aplicados.append((ch, r.get("autor") or "outro usuário"))
+            except Exception as e:                      # uma parte com problema não trava as outras
+                nv.registrar_erro(f"ao aplicar {ch}: {type(e).__name__}: {e}")
         est["desde"] = desde
         nv.gravar_estado(est)
-        if mudou:
+        if aplicados:
+            # grava e redesenha sempre: também quando é o mesmo usuário entrando em outro computador
             n.salvar_config(app.cfg)
-            app.recarregar_da_nuvem({c for c, _ in mudou})
-            autores = sorted({a for _, a in mudou})
-            nomes = sorted({nv.descrever(c) for c, _ in mudou})
-            app._aviso(f"{' e '.join(autores)} atualizou: {', '.join(nomes[:3])}{'...' if len(nomes) > 3 else ''}")
+            app.recarregar_da_nuvem({c for c, _ in aplicados})
+            nomes = sorted({nv.descrever(c) for c, _ in aplicados})
+            autores = sorted({a for _, a in aplicados})
+            quem = " e ".join(autores) + (" (em outro computador)" if autores == [meu_nome] else "")
+            app._aviso(f"{quem} atualizou: {', '.join(nomes[:3])}{'...' if len(nomes) > 3 else ''}")
         if juntados:
             app.registrar("juntou alterações feitas ao mesmo tempo", ", ".join(sorted(set(juntados)))[:200], None)
         self._enviar()
@@ -298,12 +314,12 @@ class Sincronia:
                     base = est["base"].get(ch)
                     local = nv.partes_locais(app.cfg).get(ch)
                     resultado = nv.juntar(base, local, remoto) if remoto is not None else local
-                    nv.aplicar_parte(app.cfg, ch, resultado, excluir=resultado is None)
+                    nv.aplicar_parte(app.cfg, ch, copy.deepcopy(resultado), excluir=resultado is None)
                     est["versoes"][ch] = r["versao"]
                     if remoto is None:
                         est["base"].pop(ch, None)
                     else:
-                        est["base"][ch] = remoto
+                        est["base"][ch] = copy.deepcopy(remoto)
                     conflitos.append((ch, r.get("autor") or "outro usuário"))
                     continue
                 if tipo == "apagar":
@@ -315,7 +331,7 @@ class Sincronia:
                     dif = nv.diferenca(antes.get(ch), val)
                     if not nv.irrelevante(dif) and not ch.startswith("mes" + nv.SEP):   # meses: o app já registra "salvou o mês"
                         nv.enfileirar_acao("incluiu" if antes.get(ch) is None else "alterou", nv.descrever(ch), dif)
-                    est["base"][ch] = val
+                    est["base"][ch] = copy.deepcopy(val)
                 est["versoes"][ch] = r["versao"]
             nv.gravar_estado(est)
             if conflitos:

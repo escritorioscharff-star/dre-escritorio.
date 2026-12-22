@@ -110,6 +110,36 @@ def conferir(usuario, senha):
         con.close()
 
 
+def trazer_do_computador(usuario, senha):
+    """Usuário que só existe no banco antigo deste PC (antes da nuvem): se a senha confere aqui, cria o usuário
+    na nuvem com a mesma senha, usando a sessão de um administrador já guardada neste computador.
+    Devolve o login da nuvem (dict), ou um texto explicando por que não deu, ou None se a senha não confere aqui."""
+    loc = conferir(usuario, senha)
+    if not loc:
+        return None
+    try:
+        with open(nuvem._arq_sessoes(), encoding="utf-8") as f:
+            sessoes = json.load(f)
+    except (OSError, ValueError):
+        sessoes = {}
+    for quem, tok in sessoes.items():
+        if not tok or quem == loc["usuario"]:
+            continue
+        try:
+            lista = nuvem.rpc("dre_listar_usuarios", p_token=tok) or []
+        except nuvem.SemConexao:
+            raise
+        except nuvem.ErroNuvem:
+            continue                      # sessão vencida ou não é administrador
+        if any(x["usuario"] == loc["usuario"] for x in lista):
+            return "Esse usuário já existe na nuvem com outra senha. Peça ao administrador para redefinir a senha."
+        nuvem.rpc("dre_criar_usuario", p_token=tok, p_nome=loc["nome"], p_usuario=loc["usuario"],
+                  p_senha=senha, p_admin=bool(loc["admin"]))
+        return nuvem.rpc("dre_login", p_usuario=usuario, p_senha=senha)
+    return ("Esse usuário existe só neste computador. Para levá-lo para a nuvem, um administrador precisa "
+            "ter entrado no app neste PC; depois tente de novo.")
+
+
 def guardar_cache(u, senha):
     """Guarda neste computador o login que deu certo na nuvem (para entrar mesmo sem internet)."""
     sal = secrets.token_hex(16)
@@ -228,7 +258,7 @@ class TelaLogin(tk.Toplevel):
         if not self.primeiro:
             tk.Checkbutton(corpo, text="Lembrar meu usuário", variable=self.v_lembrar, bg=BRANCO, fg=PRETO,
                            activebackground=BRANCO, selectcolor=BRANCO, font=self.fp, bd=0, highlightthickness=0).pack(anchor="w", pady=(10, 0))
-        self.lbl_erro = tk.Label(corpo, text="", bg=BRANCO, fg=ERRO, font=self.fp)
+        self.lbl_erro = tk.Label(corpo, text="", bg=BRANCO, fg=ERRO, font=self.fp, wraplength=300, justify="center")
         self.lbl_erro.pack(anchor="w", pady=(8, 0))
         self.bt = tk.Label(corpo, text="Criar e entrar" if self.primeiro else "Entrar", bg=PRETO, fg=BRANCO,
                            font=(fam, 12, "bold"), pady=11, cursor="hand2")
@@ -270,6 +300,12 @@ class TelaLogin(tk.Toplevel):
                                   p_senha=self.v_senha.get())
                 else:
                     u = nuvem.rpc("dre_login", p_usuario=self.v_user.get(), p_senha=self.v_senha.get())
+                    if not u:                     # não existe na nuvem? pode ser um usuário do banco antigo deste PC
+                        u = trazer_do_computador(self.v_user.get(), self.v_senha.get())
+                        if isinstance(u, str):
+                            self.lbl_erro.configure(text=u)
+                            self.bt.configure(text="Entrar")
+                            return
             except nuvem.SemConexao:
                 self.online = False
                 self.lbl_erro.configure(text="A internet caiu. Tente de novo: vou usar o login deste computador.")
