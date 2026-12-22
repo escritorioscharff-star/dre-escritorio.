@@ -1,0 +1,225 @@
+DRE DO ESCRITÓRIO – Ricardo Scharff Assessoria Contábil (CRC/RS 069487)
+=======================================================================
+
+O que faz
+---------
+Você anexa o extrato do mês (PDF do Sicredi e da maioria dos bancos, ou OFX)
+e o programa:
+  1. lê os lançamentos e confere com o saldo do banco;
+  2. classifica tudo pelas regras do escritório (funcionários, lotérica, DAS,
+     Claro, RGE, retiradas, transferências entre contas próprias etc.);
+  3. monta o DRE na tela (regime de caixa) e o "do resultado ao caixa";
+  4. gera o PDF com a marca do escritório e o Excel com DRE + lançamentos.
+
+Como instalar (uma vez só em cada computador)
+---------------------------------------------
+Dois cliques em Instalar-DRE-do-Escritorio.bat. Ele baixa a versão mais nova
+do GitHub e instala tudo o que falta (Python incluído), cria os atalhos e
+abre o app. Não pede senha de administrador.
+
+Atualizações (não precisa reinstalar)
+-------------------------------------
+- Ao abrir, e depois a cada 30 minutos, o app confere se há versão nova no
+  GitHub. Se houver, pergunta se quer atualizar: ele salva, envia para a
+  nuvem, faz backup, troca os arquivos e abre de novo (menos de 1 minuto).
+  Se responder Não, atualiza quando você fechar o app.
+- Na aba Backup tem o botão "Procurar atualização" para conferir na hora.
+- Os dados (%APPDATA%\DRE-RS) nunca são tocados. A versão anterior fica
+  guardada na pasta .anterior do app.
+- Para lançar uma atualização: subir o código com a VERSAO maior em
+  versao.py na branch main do repositório escritorioscharff-star/dre-escritorio.
+- Diário da atualização: %APPDATA%\DRE-RS\atualizacao.log.
+
+Nuvem: dois gestores, mesmos dados (versão 2.0)
+-----------------------------------------------
+Os dados ficam numa base na nuvem (Supabase) e valem nos dois computadores.
+
+PRIMEIRO ACESSO (no computador do Ricardo, que já tem os dados do app antigo)
+1. Instale e abra o app. Aparece "Criar o primeiro acesso": preencha Nome,
+   Nome de usuário e Senha (mínimo 4 caracteres).
+2. O app pergunta "Enviar dados para a nuvem": responda Sim. Antes de enviar
+   ele faz um backup completo neste computador. Tudo o que já existia
+   (meses salvos, livro caixa, pagamentos, cartão, regras...) sobe.
+3. No rodapé, clique em "Usuários" > "Novo usuário" e crie a Suzane
+   (Nome, Nome de usuário e Senha).
+
+NO COMPUTADOR DA SUZANE
+- Instale, entre com o usuário dela. O app baixa os dados da nuvem.
+
+NO DIA A DIA
+- Login com nome de usuário e senha. Sem internet, entra com o último login
+  usado naquele computador e as alterações sobem quando a internet voltar.
+- A cada 30 segundos o app envia e recebe as mudanças. Quando o outro gestor
+  salva algo (ou salva/fecha o mês), aparece um aviso e a tela se atualiza.
+- Se os dois mexerem na mesma coisa ao mesmo tempo, as duas mudanças são
+  juntadas (ex.: cada um lançou uma linha no Livro Caixa: ficam as duas).
+- Rodapé: "Nuvem ok · hora" = tudo enviado. Clique para sincronizar já.
+- Aba Histórico: tudo o que cada usuário fez, com data, hora, onde e o que
+  mudou. Filtre por usuário e período; duplo clique mostra os detalhes.
+- Os backups locais (.db + Excel) continuam sendo feitos em cada computador.
+  No plano gratuito a nuvem não tem backup próprio e pausa depois de 7 dias
+  sem uso (é só reativar no painel do Supabase).
+
+Como usar
+---------
+- "Anexar extratos": escolha um ou mais arquivos do mês (pode anexar vários
+  PDFs; lançamentos repetidos entre PDFs da mesma conta entram uma vez só).
+- "Salvar mês": guarda o mês dentro do app com o nome do mês dos lançamentos
+  (ex.: "Novembro 2026"). A tela "Meses salvos" lista os meses para abrir ou
+  excluir. Ao abrir o programa, o último mês salvo já aparece.
+- Aba DRE: clique no triângulo de cada grupo para ver as linhas.
+- Aba Lançamentos: duplo clique na Categoria ou na Linha corrige só aquele
+  lançamento. "Criar regra do selecionado" vale para os próximos meses.
+- Aba Ajustes de composição: separe valores que entram em bloco, como um
+  lote da lotérica que tinha conta do escritório (Thomson, Terranova...).
+  Os ajustes ficam guardados por período.
+- Aba Regras: edite direto na tabela, como numa planilha. Duplo clique (ou
+  Enter/F2) abre a célula, Tab vai para a próxima coluna, Enter confirma,
+  Esc cancela, Delete exclui a regra. A primeira regra que combinar vale.
+  Dá para buscar, mudar a ordem, exportar e importar.
+- Aba Categorias: crie suas categorias (Aluguel, Software, Marketing...) e
+  escolha o grupo do DRE de cada uma. Também dá para criar pelo menu da
+  categoria em Regras/Lançamentos ("+ Nova categoria..."). No DRE, cada
+  grupo mostra as categorias e, dentro delas, as linhas.
+- "Gerar PDF" e "Exportar Excel" salvam o relatório do mês.
+
+Receitas que não são honorários
+-------------------------------
+Regras por valor (aba Regras, colunas "Valor exato" e "Origem"):
+  - entrada de R$ 260,00 vinda de conta PJ (CNPJ)  -> Certificado digital
+  - entrada de R$ 800,00                           -> Abertura de empresa
+  - entrada de R$ 1.200,00                         -> Encerramento de empresa
+Essas entradas aparecem em quadrados próprios em Receitas e não entram em
+Honorários nem na lista de clientes.
+
+Confrontamento de honorários
+----------------------------
+Aba "Confrontamento": lista de clientes que pagam várias coisas no mesmo PIX
+(Vilson Remor, Cerineu Araldi, Condomínio Rural Sul Grãos, Vanzo, Santi,
+Marco Sana — dá para incluir, editar ou tirar). Todo pagamento deles no mês
+precisa ser explicado (ex.: R$ 10.000 = 6.000 honorários + 4.000 reembolso
+de guias). Enquanto houver pendência, NÃO é possível "Salvar mês" nem
+"Gerar PDF". A soma das partes precisa ser igual ao valor recebido.
+
+Checklist do mês
+----------------
+Cresol, Uniprime, Banrisul, Sicredi e Relatório de honorários. Marca sozinho
+quando o extrato daquele banco é anexado (ou o relatório "Relação de
+recebimentos"); o item marcado aparece riscado. Só marca com arquivo
+anexado (não tem como marcar à mão). O checklist é salvo junto com o mês.
+
+Pagamentos, Cartão e Caixa
+--------------------------
+Pagamentos: todas as saídas do mês lidas dos extratos.
+Cartão: anexe o extrato (fatura) do cartão do mês (PDF ou OFX). Cada gasto
+é identificado por categoria do cartão (Combustível, Software, Mercado...);
+clique na categoria para trocar e o app aprende para os próximos meses.
+No DRE, cada gasto entra na sua categoria (ex.: Material de escritório em
+Despesas administrativas; Tarifas e anuidade em Tarifas bancárias). Opcional:
+na coluna Funcionário, escolha a pessoa e o gasto vai para Funcionários, no
+nome dela. O débito da fatura no banco vira contrapartida (o caixa continua
+batendo com o saldo).
+Livro Caixa: lançador manual do dinheiro em espécie (Data, Discriminativo, Valor de
+entrada, Valor de saída e Saldo). A 1ª linha de cada mês é sempre o SALDO,
+trazido do fim do mês anterior (duplo clique no valor para corrigir); cada
+lançamento é calculado sobre o último saldo. Não entra no DRE do extrato.
+Ao lado: contagem de cédulas (R$ 2 a R$ 200, quantidade x valor), total em
+notas comparado com o saldo do livro caixa (mostra a diferença: sobra ou
+falta) e a lista de cheques (data e valor) com o total de cheques.
+
+Leitura de PDF
+--------------
+Funciona com extratos em PDF gerados pelo banco (não escaneados): data,
+descrição, valor e saldo. Entende valores com "-", "D"/"C" ou sem sinal
+(corrige pelo saldo), datas sem ano, descrição quebrada em duas linhas e
+ignora "Lançamentos futuros". Sempre confira o aviso "confere com o saldo
+do banco" no topo. Se faltar o componente de PDF, o programa oferece
+instalar na hora.
+
+Fonte da tela: Inter (vai junto no programa, não precisa instalar).
+
+Onde ficam as regras
+--------------------
+%APPDATA%\DRE-RS\config.json  (regras, correções, ajustes e categorias)
+%APPDATA%\DRE-RS\meses\       (um arquivo por mês salvo, ex.: 2026-11.json)
+
+Arquivos
+--------
+app.py         tela do programa (tkinter)
+nucleo.py      leitura dos extratos, regras e cálculo do DRE
+relatorio.py   geração do PDF e do Excel
+assets\        logo, ícone e fonte Inter
+
+BANCO DE DADOS E BACKUP (aba Backup)
+- Tudo fica gravado num banco de dados (dados.db, em %APPDATA%\DRE-RS), com historico
+  de cada versao. Ate mes excluido pode ser recuperado (botao "Recuperar mes excluido").
+- Alem do banco, o app mantem copias em texto (config.json e pasta meses).
+- Backup automatico: ao abrir o app (1 vez por dia), ao salvar ou excluir um mes,
+  1,5 min depois de cada alteracao e ao fechar o app.
+- Cada backup gera dois arquivos: DRE-RS-backup-AAAA-MM-DD.db (banco de dados) e
+  DRE-RS-backup-AAAA-MM-DD.xlsx (planilha Excel com tudo, legivel).
+- Ficam em Documentos\DRE-RS Backup e tambem numa copia local dentro do app.
+  Use "Alterar pasta" para escolher uma pasta do OneDrive, Google Drive ou pendrive,
+  assim existe copia fora do computador.
+- Guarda todos os backups dos ultimos 60 dias e, dos mais antigos, 1 por mes, para sempre.
+- Para voltar um backup: aba Backup > selecione na lista (ou "Restaurar de um backup")
+  e escolha o .db ou o .xlsx. Antes de restaurar, o app guarda o estado atual.
+
+DESINSTALAR
+- Configurações > Aplicativos > DRE do Escritório. Os dados em %APPDATA%\DRE-RS
+  nao sao apagados.
+
+DRE: o quadrado "Fatura do cartão" mostra o total da fatura anexada (clique para
+abrir a aba Cartão). Os gastos dela já entram nas suas categorias.
+Funcionários: abra o quadrado e clique no nome de um funcionário para ver o
+relatório dele (lançamentos do mês pelo banco e pelo cartão, indicadores e
+histórico dos meses salvos).
+
+LOGIN E USUÁRIOS
+- Ao abrir, o app pede usuário e senha. Na primeira vez, você cria o primeiro
+  acesso (administrador).
+- Os usuários ficam no banco de dados do app (dados.db). As senhas não ficam
+  gravadas em texto: só um código protegido (PBKDF2), impossível de ler.
+- "Lembrar meu usuário" deixa o nome preenchido na próxima vez.
+- No rodapé: Usuários (só administrador: criar, trocar senha, excluir e ver os
+  últimos acessos), Trocar senha e Sair.
+- 5 senhas erradas seguidas bloqueiam novas tentativas por 30 segundos.
+
+SALVAR (botão no topo, vale para todas as páginas; atalho Ctrl+S)
+- Guarda tudo o que está aberto, mesmo pela metade (extratos anexados, Livro
+  Caixa, Pagamentos, Cartão...). Ao abrir o app de novo, tudo volta como estava.
+- O app também guarda sozinho a cada 2 minutos e ao fechar (mesmo sem querer).
+- Se o Livro Caixa tiver diferença entre as notas contadas e o saldo do livro,
+  Salvar e Salvar mês avisam que não é possível salvar até acertar o caixa.
+
+LIVRO CAIXA – datas e cheques
+- Nos campos de data as barras já ficam fixas e o ano do computador já vem
+  preenchido: digite só dia e mês (0511 vira 05/11/2026). Para outro ano,
+  continue digitando (05112025).
+- O Livro Caixa e os cheques ficam sempre em ordem crescente de data
+  (o SALDO continua sendo a primeira linha).
+- Ao gerar o PDF de uma folha na aba Pagamentos, o Total Pagamentos entra
+  como saída no Livro Caixa ("Pagamento de guias – venc. dd/mm/aaaa"). Gerar o
+  PDF de novo atualiza o mesmo lançamento (não duplica).
+- Os cheques somam com as notas contadas no total e na Diferença do caixa.
+
+PAGAMENTOS – relatórios
+- Campo Data: só a data do relatório aberto (barras fixas, ano automático).
+  Trocar a data ali muda a data desse relatório.
+- Abrir relatórios: lista todos os relatórios pela data, com clientes, Total
+  Guias, Total Pagamentos e Diferença. Duplo clique abre; dá para excluir.
+- Novo relatório: escolha a data e, se quiser, espelhe um relatório já feito
+  (pela data dele), copiando os clientes, os valores das guias e/ou os
+  pagamentos (notas, cheques e outros).
+
+INSTALAR EM QUALQUER COMPUTADOR (com tudo o que precisa, Python incluído)
+1. Extraia o zip.
+2. Duplo clique em INSTALAR.bat.
+   - Se o computador não tiver Python, ele instala sozinho (Python 3.12, só
+     para o usuário, sem senha de administrador). Precisa de internet.
+   - Instala as bibliotecas do app, copia o app para
+     %LOCALAPPDATA%\Programs\DRE-Escritorio e cria os atalhos
+     "DRE do Escritório" na Área de Trabalho e no Menu Iniciar.
+   - No fim, abre o app.
+3. Para atualizar: rode o INSTALAR.bat da versão nova. Os dados não mudam.
+4. Para desinstalar: Configurações > Aplicativos > DRE do Escritório.

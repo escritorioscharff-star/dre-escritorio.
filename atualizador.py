@@ -1,0 +1,177 @@
+"""Atualização automática pelo GitHub (repositório público, sem chave).
+
+Como funciona:
+- O app instalado (pasta com .venv, criada pelo instalador) lê no GitHub o versao.py da branch main.
+- Se a versão de lá for mais nova, baixa o código da main (zip), confere e troca os arquivos do app,
+  guardando a versão anterior em ".anterior" (volta sozinho se algo falhar no meio).
+- Se o requirements.txt mudou, instala as bibliotecas novas. Depois o app abre de novo.
+- Os dados (banco, backups, login e nuvem em %APPDATA%\\DRE-RS) nunca são tocados.
+
+Para lançar uma atualização: subir o código com a VERSAO maior em versao.py na branch main.
+"""
+import datetime
+import io
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zipfile
+
+from versao import VERSAO
+
+PASTA = os.path.dirname(os.path.abspath(__file__))
+PADRAO = {"repo": "escritorioscharff-star/dre-escritorio.", "ramo": "main"}
+NAO_COPIAR = {".git", ".github", ".venv", "__pycache__", ".anterior", "dist", "build", "saida"}
+NAO_TROCAR = {"Desinstalar.bat"}           # arquivos criados pelo instalador nesta pasta
+
+
+def _cfg():
+    c = dict(PADRAO)
+    try:
+        with open(os.path.join(PASTA, "assets", "atualizacao.json"), encoding="utf-8-sig") as f:
+            c.update({k: v for k, v in json.load(f).items() if k in ("repo", "ramo") and v})
+    except (OSError, ValueError):
+        pass
+    return c
+
+
+def ativo():
+    """Só o app instalado pelo instalador se atualiza (tem a pasta .venv e não é uma cópia do git)."""
+    return (not getattr(sys, "frozen", False) and os.path.isdir(os.path.join(PASTA, ".venv"))
+            and not os.path.isdir(os.path.join(PASTA, ".git")))
+
+
+def registrar(msg):
+    """Diário da atualização (para descobrir problemas): %APPDATA%\\DRE-RS\\atualizacao.log."""
+    try:
+        base = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "DRE-RS")
+        os.makedirs(base, exist_ok=True)
+        with open(os.path.join(base, "atualizacao.log"), "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%d/%m/%Y %H:%M:%S}  v{VERSAO}  {msg}\n")
+    except OSError:
+        pass
+
+
+def _num(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:3]) or (0,)
+
+
+def _abrir(url, timeout):
+    req = urllib.request.Request(url, headers={"User-Agent": "DRE-Escritorio", "Cache-Control": "no-cache"})
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except Exception as e:
+        if "CERTIFICATE" not in str(e).upper() and "SSL" not in str(e).upper():
+            raise
+        import certifi                       # Windows sem os certificados atualizados
+        return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context(cafile=certifi.where()))
+
+
+def _ler(caminho, timeout=15):
+    c = _cfg()
+    url = f"https://raw.githubusercontent.com/{c['repo']}/{c['ramo']}/{caminho}?t={int(time.time())}"
+    with _abrir(url, timeout) as r:
+        return r.read().decode("utf-8-sig")
+
+
+def checar():
+    """{'versao', 'notas'} se houver versão mais nova no GitHub; senão None."""
+    m = re.search(r'VERSAO\s*=\s*"([^"]+)"', _ler("versao.py"))
+    if not m or _num(m.group(1)) <= _num(VERSAO):
+        return None
+    try:
+        notas = _ler("NOVIDADES.md").strip().splitlines()
+        notas = "\n".join(notas[:6])
+    except Exception:
+        notas = ""
+    return {"versao": m.group(1), "notas": notas}
+
+
+def baixar(v):
+    """Baixa o código da versão nova e devolve a pasta (temporária) com os arquivos já conferidos."""
+    c = _cfg()
+    url = f"https://codeload.github.com/{c['repo']}/zip/refs/heads/{c['ramo']}"
+    with _abrir(url, 120) as r:
+        dados = r.read()
+    destino = tempfile.mkdtemp(prefix="DRE-atualizacao-")
+    with zipfile.ZipFile(io.BytesIO(dados)) as z:
+        z.extractall(destino)
+    raiz = next((os.path.join(destino, d) for d in os.listdir(destino)
+                 if os.path.isfile(os.path.join(destino, d, "app.py"))), None)
+    if not raiz:
+        raise RuntimeError("o pacote baixado não tem o app")
+    with open(os.path.join(raiz, "versao.py"), encoding="utf-8") as f:
+        baixada = re.search(r'VERSAO\s*=\s*"([^"]+)"', f.read())
+    if not baixada or _num(baixada.group(1)) < _num(v["versao"]):
+        raise RuntimeError("a versão baixada não confere (o GitHub ainda está atualizando, tente em 1 minuto)")
+    for arq in ("app.py", "nucleo.py", "nuvem.py", "sincronia.py", "login.py"):      # código inteiro, sem erro de digitação
+        p = os.path.join(raiz, arq)
+        if os.path.exists(p):
+            compile(open(p, encoding="utf-8").read(), p, "exec")
+    registrar(f"baixou {baixada.group(1)}")
+    return raiz
+
+
+def _arquivos(raiz):
+    for pasta, subs, arqs in os.walk(raiz):
+        subs[:] = [s for s in subs if s not in NAO_COPIAR]
+        for a in arqs:
+            if a.endswith(".pyc") or a in NAO_TROCAR:
+                continue
+            yield os.path.relpath(os.path.join(pasta, a), raiz)
+
+
+def _python_venv(janela=False):
+    return os.path.join(PASTA, ".venv", "Scripts", "pythonw.exe" if janela else "python.exe") if os.name == "nt" \
+        else os.path.join(PASTA, ".venv", "bin", "python")
+
+
+def instalar(raiz, reabrir=True):
+    """Troca os arquivos do app pelos da versão nova (guardando os atuais em .anterior) e reabre o app."""
+    anterior = os.path.join(PASTA, ".anterior")
+    shutil.rmtree(anterior, ignore_errors=True)
+    req_antes = open(os.path.join(PASTA, "requirements.txt"), encoding="utf-8").read() \
+        if os.path.exists(os.path.join(PASTA, "requirements.txt")) else ""
+    trocados = []
+    try:
+        for rel in _arquivos(raiz):
+            alvo = os.path.join(PASTA, rel)
+            os.makedirs(os.path.dirname(alvo), exist_ok=True)
+            if os.path.exists(alvo):
+                os.makedirs(os.path.dirname(os.path.join(anterior, rel)), exist_ok=True)
+                shutil.copy2(alvo, os.path.join(anterior, rel))
+            tmp = alvo + ".novo"
+            shutil.copy2(os.path.join(raiz, rel), tmp)
+            os.replace(tmp, alvo)
+            trocados.append(rel)
+    except Exception as e:
+        registrar(f"ERRO ao trocar arquivos ({e}); voltando a versão anterior")
+        for rel in trocados:
+            velho = os.path.join(anterior, rel)
+            try:
+                if os.path.exists(velho):
+                    shutil.copy2(velho, os.path.join(PASTA, rel))
+                else:
+                    os.remove(os.path.join(PASTA, rel))
+            except OSError:
+                pass
+        raise
+    novo_req = open(os.path.join(PASTA, "requirements.txt"), encoding="utf-8").read()
+    if novo_req != req_antes:
+        libs = [l.strip() for l in novo_req.splitlines() if l.strip() and not l.startswith("#") and "pyinstaller" not in l.lower()]
+        flags = 0x08000000 if os.name == "nt" else 0            # sem janela preta
+        r = subprocess.run([_python_venv(), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *libs],
+                           creationflags=flags)
+        registrar(f"bibliotecas atualizadas (pip saiu com {r.returncode})")
+    shutil.rmtree(os.path.dirname(raiz), ignore_errors=True)
+    registrar(f"instalou {len(trocados)} arquivos")
+    if reabrir:
+        flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0   # processo separado do app que vai fechar
+        subprocess.Popen([_python_venv(janela=True), os.path.join(PASTA, "app.py")], cwd=PASTA,
+                         creationflags=flags, close_fds=True)
