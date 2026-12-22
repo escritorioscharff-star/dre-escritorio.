@@ -1,3 +1,4 @@
+Versão 2.2.1: correção do instalador .exe (agora instala o Python, as bibliotecas e os atalhos).
 Versão 2.2.0: instalador .exe com assistente de instalação.
 Versão 2.1.1: instalador com o app dentro (não depende de baixar nada para instalar).
 Versão 2.1.0: atualização automática pelo GitHub – instala uma vez e o app se atualiza sozinho.

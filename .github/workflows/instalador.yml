@@ -40,6 +40,27 @@ jobs:
           & $iscc "/DVersao=${{ steps.v.outputs.versao }}" app\instalador.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
+      - name: Testar o instalador (instala de verdade neste Windows e confere)
+        timeout-minutes: 20
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          $exe = Get-ChildItem app\saida\*.exe | Select-Object -First 1
+          $p = Start-Process $exe.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=instalacao.log" -Wait -PassThru
+          Get-Content instalacao.log -Tail 15
+          Start-Sleep 5
+          Get-Process pythonw -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $d = Join-Path $env:LOCALAPPDATA "Programs\DRE-Escritorio"
+          $py = Join-Path $d ".venv\Scripts\python.exe"
+          if (-not (Test-Path (Join-Path $d "app.py"))) { throw "app.py não foi instalado" }
+          if (-not (Test-Path $py)) { throw "ambiente Python (.venv) não foi criado" }
+          & $py -c "import pdfplumber, reportlab, openpyxl, PIL, tkinter, sqlite3, certifi; print('bibliotecas ok')"
+          if ($LASTEXITCODE -ne 0) { throw "bibliotecas incompletas" }
+          & $py -c "import sys; sys.path.insert(0, r'$d'); import nucleo, nuvem, sincronia, login, atualizador; print('modulos ok, atualizador ativo:', atualizador.ativo())"
+          if ($LASTEXITCODE -ne 0) { throw "o app não importa" }
+          $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\DRE do Escritório.lnk"
+          if (-not (Test-Path $lnk)) { throw "atalho não foi criado" }
+          "Instalação conferida: app, Python, bibliotecas e atalho OK"
+
       - uses: actions/upload-artifact@v4
         with:
           name: instalador

@@ -33,4 +33,4 @@ pt.WelcomeLabel2=Este assistente vai instalar o DRE do Escritório {#Versao} nes
 Source: "*"; DestDir: "{app}"; Excludes: ".git\*,.github\*,.venv\*,__pycache__\*,saida\*,dist\*,build\*,*.pyc,Instalar-DRE-do-Escritorio.bat,INSTALAR.bat,instalador.iss"; Flags: recursesubdirs ignoreversion
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""try {{ & '{app}\instalar.ps1' }} catch {{ Write-Host $_ -ForegroundColor Red; Read-Host 'Algo deu errado. Tire um print desta janela e aperte Enter'; exit 1 }"""; StatusMsg: "Instalando o Python e as bibliotecas do app (pode levar alguns minutos)..."; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\instalar.ps1"" -PausarNoErro"; StatusMsg: "Instalando o Python e as bibliotecas do app (pode levar alguns minutos)..."; Flags: waituntilterminated

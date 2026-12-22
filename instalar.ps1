@@ -1,6 +1,12 @@
 ﻿# Instalador do DRE do Escritório – instala TUDO o que o app precisa (Python incluído).
 # Roda pelo INSTALAR.bat. Não pede senha de administrador: instala só para o usuário do Windows.
+param([switch]$PausarNoErro)
 $ErrorActionPreference = "Stop"
+# Pelo instalador .exe (-PausarNoErro): se der erro, a janela fica aberta para ler a mensagem.
+trap {
+    if ($PausarNoErro) { Write-Host ""; Write-Host "ERRO: $_" -ForegroundColor Red; Read-Host "Algo deu errado. Tire um print desta janela e aperte Enter"; exit 1 }
+    break
+}
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
