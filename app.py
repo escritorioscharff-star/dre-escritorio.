@@ -1344,6 +1344,8 @@ class App(tk.Tk):
         self.bt_pdf.pack(side="left", padx=1)
         self.bt_xls = Botao(bts, "Exportar Excel", self.exportar_excel, "claro_sem", self.f_med, padx=9, raio=14)
         self.bt_xls.pack(side="left", padx=1)
+        Botao(bts, "Backup", lambda: self.abas.selecionar("bkp"), "claro_sem", self.f_med, padx=9, raio=14).pack(side="left", padx=1)
+        Botao(bts, "Atualizar", self.procurar_atualizacao, "claro_sem", self.f_med, padx=9, raio=14).pack(side="left", padx=1)
         self.bt_acoes_mais = Botao(bts, "Mais ▾", self._menu_acoes, "claro_sem", self.f_med, padx=9, raio=14)
         self._acoes = [b for b in bts.winfo_children() if b is not self.bt_acoes_mais]
         # ordem em que as ações vão para o "Mais ▾" quando falta espaço (Anexar extratos e Salvar ficam sempre)
@@ -1384,7 +1386,8 @@ class App(tk.Tk):
                                      ("car", "Cartão", self._aba_cartao),
                                      ("cxa", "Livro Caixa", self._aba_caixa), ("his", "Histórico", self._aba_historico),
                                      ("bkp", "Backup", self._aba_backup)):
-            self.abas.add(chave, texto)
+            if chave != "bkp":                      # Backup abre pelo botão da linha de cima
+                self.abas.add(chave, texto)
             f = tk.Frame(self.area, bg=FUNDO)
             if chave == "dre":
                 montar(f)
@@ -3683,7 +3686,7 @@ class App(tk.Tk):
             lv.configure(text=v)
             ll.configure(text=l)
         sem = sum(1 for t in self.txs if t["origem"] == "sem regra")
-        self.abas.texto("lan", f"Lançamentos ({sem} sem regra)" if sem else "Lançamentos")
+        self.abas.texto("lan", "Lançamentos")
 
     def _resumo(self, subs, limite=3):
         """Texto curto do que tem dentro do quadrado (as maiores linhas)."""

@@ -1,3 +1,4 @@
+Versão 2.5.3: "Backup" e "Atualizar" na linha de cima do cabeçalho; a aba Lançamentos não mostra mais a contagem "sem regra".
 Versão 2.5.2: cabeçalho responsivo (as telas se ajustam à largura da janela; o que não couber vai para "Mais ▾").
 Versão 2.5.1: a aba "Pag. Lotérica" volta a se chamar "Pagamentos".
 Versão 2.5.0: abas "Pag. Lotérica" e "Pag. Banco" (cada uma com seus relatórios e PDF); sem a coluna "Pago em"; o Total (Ricardo) fica à parte e não entra no Total Guias.
