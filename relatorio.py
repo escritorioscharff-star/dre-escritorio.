@@ -140,7 +140,7 @@ def gerar_pdf(caminho, extratos, txs, d, ajustes=()):
 
 
 # ---------------------------------------------------------------- PDF da folha de guias (aba Pagamentos)
-def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, rotulo_total="Total Guias", separar=True):
+def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, rotulo_total="Total Guias"):
     """Folha das guias de uma data de vencimento, no mesmo arranjo da planilha (A4 retrato, para imprimir):
     à esquerda as duas listas de guias (total em cima), à direita os pagamentos e o resumo."""
     from reportlab.lib.colors import HexColor
@@ -188,8 +188,7 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, 
         data_ = [[Paragraph(rotulo, celb), Paragraph(rs(t), numb)], [Paragraph("Cliente", cab), Paragraph("Guias", cabn)]]
         sty = base + [("BACKGROUND", (0, 0), (-1, 0), DC), ("LINEBELOW", (0, 0), (-1, 0), 0.9, D), ("BACKGROUND", (0, 1), (-1, 1), P)]
         for i, x in enumerate(lst, start=2):
-            nome = x.get("c", "") + ("  <font size=7 color='#7A6F68'>(banco)</font>" if x.get("p") == "banco" else "")
-            data_.append([Paragraph(nome, cel), Paragraph(rs(float(x.get("v") or 0)), num)])
+            data_.append([Paragraph(x.get("c", "").replace("&", "&amp;"), cel), Paragraph(rs(float(x.get("v") or 0)), num)])
             sty.append(("LINEBELOW", (0, i), (-1, i), 0.3, CZ))
             if i % 2:
                 sty.append(("BACKGROUND", (0, i), (-1, i), HexColor("#FAF8F4")))
@@ -198,12 +197,16 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, 
         return tb, t
 
     if listas is None:
-        listas = [("Total", folha.get("l1", [])), ("Total", folha.get("l2", []))]
+        # a lista normal entra no Total Guias; a primeira lista (Total do Ricardo) vai à parte, sem se misturar
+        listas = [("Total", folha.get("l2", []), True)]
+        if folha.get("l1"):
+            listas.append(("Total à parte", folha.get("l1", []), False))
     blocos, tg = [], 0.0
-    for rot, lst in listas:
+    for rot, lst, *soma_ in listas:
         g_, t_ = guias(rot, lst)
         blocos.append(g_)
-        tg += t_
+        if not soma_ or soma_[0]:
+            tg += t_
 
     # pagamentos: Pagamentos | Valores | Qtd | Nota
     linhas = [[Paragraph(h, cabn if i else cab) for i, h in enumerate(("Pagamentos", "Valores", "Qtd", "Nota"))]]
@@ -240,9 +243,7 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, 
     pg.setStyle(TableStyle(sty))
 
     dif = tg - tp
-    lot = sum(float(x.get("v") or 0) for k in ("l1", "l2") for x in folha.get(k, []) if x.get("p") != "banco")
-    extra = [[Paragraph("Pago na lotérica", cel), Paragraph(rs(lot), num)],
-             [Paragraph("Pago no banco", cel), Paragraph(rs(tg - lot), num)]] if separar else []
+    extra = []
     res = Table(extra + [[Paragraph(rotulo_total, celb), Paragraph(rs(tg), numb)],
                  [Paragraph("Total Pagamentos", cel), Paragraph(rs(tp), num)],
                  [Paragraph("Diferença", celb), Paragraph(("- " if dif < 0 else "") + rs(abs(dif)), numb)]],
@@ -268,13 +269,6 @@ def gerar_pdf_pagamentos(caminho, data, folha, notas, titulo=None, listas=None, 
                             bottomMargin=2.0 * cm, title=titulo or f"Guias com vencimento em {data}", author=RODAPE)
     doc.build([folha_], onFirstPage=moldura, onLaterPages=moldura)
 
-
-def gerar_pdf_loterica(caminho, data, itens, folha=None, notas=()):
-    """Mesmo padrão da folha das guias, só com as guias pagas na lotérica: as guias à esquerda (total em cima),
-    à direita o que vai junto (cédulas com a quantidade, cheques, transferência) e o resumo."""
-    gerar_pdf_pagamentos(caminho, data, folha or {}, notas,
-                         titulo=f"Guias pagas na lotérica – vencimento em {data}",
-                         listas=[("Total lotérica", itens)], rotulo_total="Total Lotérica", separar=False)
 
 # ---------------------------------------------------------------- Excel
 def gerar_excel(caminho, extratos, txs, d, ajustes=()):

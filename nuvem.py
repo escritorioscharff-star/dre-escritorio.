@@ -110,7 +110,7 @@ def rpc(funcao, timeout=20, **params):
 
 # ------------------------------------------------------------------ partes dos dados
 # chaves do config que são divididas em várias partes (e em quantos níveis)
-DIVIDIR = {"livros": 2, "contagem": 1, "cartao": 1, "pagamentos": 1, "confrontos": 1, "ajustes": 1}
+DIVIDIR = {"livros": 2, "contagem": 1, "cartao": 1, "pagamentos": 1, "pagamentos_banco": 1, "confrontos": 1, "ajustes": 1}
 SEP = "|"
 
 
@@ -206,7 +206,9 @@ def descrever(chave):
     if k == "cartao":
         return f"Fatura do cartão {mes(p[2])}" if len(p) > 2 else "Cartão"
     if k == "pagamentos":
-        return f"Pagamentos (guias) {data(p[2])}" if len(p) > 2 else "Pagamentos"
+        return f"Pag. Lotérica {data(p[2])}" if len(p) > 2 else "Pag. Lotérica"
+    if k == "pagamentos_banco":
+        return f"Pag. Banco {data(p[2])}" if len(p) > 2 else "Pag. Banco"
     if k == "confrontos":
         return "Confrontamento de honorários"
     if k == "ajustes":

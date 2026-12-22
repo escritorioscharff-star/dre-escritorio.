@@ -1133,6 +1133,23 @@ class DialogoConfronto(tk.Toplevel):
 
 # ---------------------------------------------------------------- app
 class App(tk.Tk):
+    # A aba de pagamentos existe em dois modos (Pag. Lotérica e Pag. Banco), cada um com os seus dados e widgets.
+    _PG_ATRIBUTOS = ("v_pg_data", "v_pg_campo", "e_pg_data", "lbl_pg_vazio", "lbl_pg_res", "lbl_pg_tot", "grade_pg",
+                     "pg_qtd", "pg_val", "lbl_pg_chq", "_pg_carregando")
+    PG_MODOS = {"lot": {"chave": "pagamentos", "ref": "pag", "nome": "lotérica"},
+                "bco": {"chave": "pagamentos_banco", "ref": "pagb", "nome": "banco"}}
+
+    for _nome in _PG_ATRIBUTOS:
+        locals()[_nome] = property(
+            lambda self, n=_nome: self.__dict__.setdefault("_pgw", {}).setdefault(self.__dict__.get("_pg_modo", "lot"), {})[n],
+            lambda self, v, n=_nome: self.__dict__.setdefault("_pgw", {}).setdefault(self.__dict__.get("_pg_modo", "lot"), {}).__setitem__(n, v))
+    del _nome
+
+    def _em_modo(self, modo, fn, *a, **k):
+        """Roda uma ação da aba de pagamentos no modo dela (lotérica ou banco)."""
+        self._pg_modo = modo
+        return fn(*a, **k)
+
     def __init__(self):
         super().__init__()
         try:
@@ -1289,7 +1306,8 @@ class App(tk.Tk):
         for chave, texto, montar in (("dre", "DRE", self._aba_dre), ("mes", "Meses salvos", self._aba_mes),
                                      ("lan", "Lançamentos", self._aba_lan), ("cnf", "Confrontamento", self._aba_confronto),
                                      ("aju", "Ajustes", self._aba_aju), ("reg", "Regras", self._aba_reg),
-                                     ("cat", "Categorias", self._aba_cat), ("pag", "Pagamentos", self._aba_pag),
+                                     ("cat", "Categorias", self._aba_cat), ("pag", "Pag. Lotérica", lambda f: self._aba_pag(f, "lot")),
+                                     ("pgb", "Pag. Banco", lambda f: self._aba_pag(f, "bco")),
                                      ("car", "Cartão", self._aba_cartao),
                                      ("cxa", "Livro Caixa", self._aba_caixa), ("his", "Histórico", self._aba_historico),
                                      ("bkp", "Backup", self._aba_backup)):
@@ -1316,6 +1334,8 @@ class App(tk.Tk):
             self.carregar_historico()
         if chave == "dre":
             self.after(150, self.animar_caixa)
+        if chave in ("pag", "pgb"):
+            self._pg_modo = "lot" if chave == "pag" else "bco"
 
     def _tree(self, pai, cols, larg, arvore=False, num=("R$", "% hon.", "Valor")):
         fr = tk.Frame(pai, bg=BRANCO)
@@ -1888,7 +1908,9 @@ class App(tk.Tk):
     # ------------------------------------------------------------ pagamentos (guias por vencimento)
     NOTAS_PAG = (2, 5, 10, 20, 50, 100, 200)
 
-    def _aba_pag(self, f):
+    def _aba_pag(self, f, modo="lot"):
+        self._pg_modo = modo
+        M = lambda fn: (lambda *a, **k: self._em_modo(modo, fn, *a, **k))
         vval = (self.register(self._so_numeros), "%P")
         vnum = (self.register(lambda v: re.fullmatch(r"\d*", v) is not None), "%P")
         # data do pagamento (campo só para a data) + botões dos relatórios
@@ -1901,27 +1923,21 @@ class App(tk.Tk):
                                   highlightthickness=0, insertbackground=PRETO, justify="center")
         self.e_pg_data.pack(side="left", padx=(6, 8), ipady=6)
         self.mascara_data(self.e_pg_data, self.v_pg_campo)
-        self.e_pg_data.bind("<Return>", lambda e: self._mudou_data_pag())
-        self.e_pg_data.bind("<FocusOut>", lambda e: self._mudou_data_pag(), add="+")
-        Botao(bar, "Abrir relatórios", self.abrir_relatorios_pag, "suave", self.f_med).pack(side="left")
-        Botao(bar, "Novo relatório", self.novo_relatorio_pag, "primario", self.f_semi).pack(side="left", padx=(6, 0))
-        Botao(bar, "Gerar PDF", self.pdf_pagamentos, "suave", self.f_med).pack(side="left", padx=(6, 0))
-        Botao(bar, "PDF Lotérica", self.pdf_loterica, "suave", self.f_med).pack(side="left", padx=(6, 0))
-        Botao(bar, "Excluir", self.excluir_data_pag, "texto", self.f_med).pack(side="left", padx=(2, 0))
+        self.e_pg_data.bind("<Return>", M(lambda e: self._mudou_data_pag()))
+        self.e_pg_data.bind("<FocusOut>", M(lambda e: self._mudou_data_pag()), add="+")
+        Botao(bar, "Abrir relatórios", M(self.abrir_relatorios_pag), "suave", self.f_med).pack(side="left")
+        Botao(bar, "Novo relatório", M(self.novo_relatorio_pag), "primario", self.f_semi).pack(side="left", padx=(6, 0))
+        Botao(bar, "Gerar PDF", M(self.pdf_pagamentos), "suave", self.f_med).pack(side="left", padx=(6, 0))
+        Botao(bar, "Excluir", M(self.excluir_data_pag), "texto", self.f_med).pack(side="left", padx=(2, 0))
         self.lbl_pg_vazio = tk.Label(bar, text="", bg=BRANCO, fg=MUDO, font=self.f_pq)
         self.lbl_pg_vazio.pack(side="left", padx=6)
-        res = tk.Frame(bar, bg=CLARO, padx=10, pady=3)        # Lotérica · Banco / Total Guias · Total Pagamentos · Diferença
+        res = tk.Frame(bar, bg=CLARO, padx=10, pady=6)        # Total Guias · Total Pagamentos · Diferença
         res.pack(side="right")
         self.lbl_pg_res = {}
-        for linha, itens in ((0, (("lot", "Lotérica"), ("bco", "Banco"))),
-                             (1, (("g", "Guias"), ("p", "Pagamentos"), ("d", "Diferença")))):
-            fr = tk.Frame(res, bg=CLARO)
-            fr.pack(anchor="e")
-            for i, (k, t) in enumerate(itens):
-                tk.Label(fr, text=t, bg=CLARO, fg=MUDO, font=self.f_pq).pack(side="left", padx=(10 if i else 0, 4))
-                self.lbl_pg_res[k] = tk.Label(fr, text="R$ 0,00", bg=CLARO, fg=PRETO,
-                                              font=self.f_semi)
-                self.lbl_pg_res[k].pack(side="left")
+        for k, t in (("g", "Total Guias"), ("p", "Total Pagamentos"), ("d", "Diferença")):
+            tk.Label(res, text=t, bg=CLARO, fg=MUDO, font=self.f_pq).pack(side="left", padx=(10 if k != "g" else 0, 4))
+            self.lbl_pg_res[k] = tk.Label(res, text="R$ 0,00", bg=CLARO, fg=PRETO, font=self.f_semi)
+            self.lbl_pg_res[k].pack(side="left")
 
         corpo = tk.Frame(f, bg=BRANCO)
         corpo.pack(fill="both", expand=True)
@@ -1938,9 +1954,8 @@ class App(tk.Tk):
             tk.Label(tot, text="Total (Ricardo):" if lst == "l1" else "Total", bg=CLARO, fg=PRETO, font=self.f_semi).pack(side="left")
             self.lbl_pg_tot[lst] = tk.Label(tot, text="R$ 0,00", bg=CLARO, fg=PRETO, font=self.f_semi)
             self.lbl_pg_tot[lst].pack(side="right")
-            g_ = PlanilhaGrade(box, self, [("Cliente", "texto", 50), ("Guias", "valor", 30), ("Pago em", "tipo", 20)],
-                               lambda linhas, l=lst: self._grade_pag_mudou(l, linhas), sobra=8,
-                               opcoes=("Lotérica", "Banco"), padrao="Lotérica")
+            g_ = PlanilhaGrade(box, self, [("Cliente", "texto", 62), ("Guias", "valor", 38)],
+                               M(lambda linhas, l=lst: self._grade_pag_mudou(l, linhas)), sobra=8)
             g_.pack(fill="both", expand=True, pady=(2, 0))
             self.grade_pg[lst] = g_
 
@@ -1960,7 +1975,7 @@ class App(tk.Tk):
             v = tk.StringVar()
             tk.Entry(g, textvariable=v, width=6, font=self.f_txt, bd=0, bg=CAMPO, highlightthickness=0, justify="center",
                      insertbackground=PRETO, validate="key", validatecommand=vnum).grid(row=r, column=2, padx=4, pady=1, ipady=1)
-            v.trace_add("write", lambda *a, k=nota: self._mudou_nota_pag(k))
+            v.trace_add("write", M(lambda *a, k=nota: self._mudou_nota_pag(k)))
             self.pg_qtd[nota] = v
             lv = tk.Label(g, text="–", bg=BRANCO, fg=PRETO, font=self.f_txt, width=11, anchor="e")
             lv.grid(row=r, column=3, sticky="e", padx=4)
@@ -1971,14 +1986,14 @@ class App(tk.Tk):
         self.lbl_pg_chq = tk.Label(linha_out, text="", bg=BRANCO, fg=MUDO, font=self.f_pq)
         self.lbl_pg_chq.pack(side="right")
         g_ = PlanilhaGrade(dir_, self, [("Tipo", "tipo", 20), ("Pagamentos", "texto", 48), ("Valores", "valor", 32)],
-                           lambda linhas: self._grade_pag_mudou("out", linhas), sobra=4)
+                           M(lambda linhas: self._grade_pag_mudou("out", linhas)), sobra=4)
         g_.pack(fill="both", expand=True)
         self.grade_pg["out"] = g_
         self._pg_carregando = False
 
     # dados: cfg["pagamentos"][AAAA-MM-DD] = {"l1": [{"c","v"}], "l2": [...], "notas": {"20": 21}, "out": [{"c","v"}]}
     def pagamentos(self):
-        return self.cfg.setdefault("pagamentos", {})
+        return self.cfg.setdefault(self.PG_MODOS[getattr(self, "_pg_modo", "lot")]["chave"], {})
 
     @staticmethod
     def _pg_chave(data):
@@ -2000,14 +2015,14 @@ class App(tk.Tk):
         return f
 
     def _resumo_folha(self, f):
-        guias = sum(float(x.get("v") or 0) for k in ("l1", "l2") for x in f.get(k, []))
+        guias = sum(float(x.get("v") or 0) for x in f.get("l2", []))     # sem o Total (Ricardo)
         pag = sum(nt * int(f.get("notas", {}).get(str(nt)) or 0) for nt in self.NOTAS_PAG)
         pag += sum(float(x.get("v") or 0) for x in f.get("out", []))
         return len(f.get("l1", [])) + len(f.get("l2", [])), guias, pag
 
     def abrir_relatorio_pag(self, data):
         self.v_pg_data.set(data)
-        self.desenhar_pag()
+        self.desenhar_pag(so_este=True)
 
     def _mudou_data_pag(self):
         """Data digitada no campo: troca a data do relatório aberto (ou abre o que já existe naquela data)."""
@@ -2026,10 +2041,11 @@ class App(tk.Tk):
             P[ch] = {"l1": [], "l2": [], "notas": {}, "out": []}
         else:
             P[ch] = P.pop(self._pg_chave(atual))
+            modo = self.PG_MODOS[getattr(self, "_pg_modo", "lot")]
             for x in self.caixa():                 # o desconto no Livro Caixa acompanha a nova data
-                if x.get("ref") == f"pag:{self._pg_chave(atual)}":
-                    x["ref"] = f"pag:{ch}"
-                    x["desc"] = f"Pagamento de guias – venc. {nova}"
+                if x.get("ref") == f"{modo['ref']}:{self._pg_chave(atual)}":
+                    x["ref"] = f"{modo['ref']}:{ch}"
+                    x["desc"] = f"Pagamento de guias ({modo['nome']}) – venc. {nova}"
         self.salvar()
         self.abrir_relatorio_pag(nova)
 
@@ -2050,8 +2066,7 @@ class App(tk.Tk):
         if base:
             for k in ("l1", "l2"):
                 if r["clientes"]:
-                    novo[k] = [{"c": x.get("c", ""), "v": float(x.get("v") or 0) if r["valores"] else 0.0,
-                                "p": x.get("p", "loterica")} for x in base.get(k, [])]
+                    novo[k] = [{"c": x.get("c", ""), "v": float(x.get("v") or 0) if r["valores"] else 0.0} for x in base.get(k, [])]
             if r["pagamentos"]:
                 novo["notas"] = dict(base.get("notas", {}))
                 novo["out"] = [dict(x) for x in base.get("out", [])]
@@ -2070,15 +2085,18 @@ class App(tk.Tk):
         if f is None:
             messagebox.showinfo("Gerar PDF", "Abra ou crie um relatório primeiro.", parent=self)
             return
+        banco_ = getattr(self, "_pg_modo", "lot") == "bco"
         arq = filedialog.asksaveasfilename(title="Salvar folha das guias em PDF", defaultextension=".pdf",
-                                           initialfile=f"Guias {data.replace('/', '-')}.pdf", filetypes=[("PDF", "*.pdf")])
+                                           initialfile=f"Guias {'banco' if banco_ else 'loterica'} {data.replace('/', '-')}.pdf",
+                                           filetypes=[("PDF", "*.pdf")])
         if not arq:
             return
         try:
-            rel.gerar_pdf_pagamentos(arq, data, f, self.NOTAS_PAG)
+            rel.gerar_pdf_pagamentos(arq, data, f, self.NOTAS_PAG,
+                                     titulo=f"Guias pagas {'no banco' if banco_ else 'na lotérica'} – vencimento em {data}")
             lanc = self.descontar_pagamentos_caixa(data, f)
             q, g_, p_ = self._resumo_folha(f)
-            self.registrar("gerou o PDF das guias", f"Pagamentos (guias) {data}",
+            self.registrar(f"gerou o PDF das guias ({'banco' if banco_ else 'lotérica'})", f"Pagamentos (guias) {data}",
                            {"total guias": round(g_, 2), "total pagamentos": round(p_, 2), "descontado no Livro Caixa": lanc})
         except PermissionError:
             messagebox.showerror("Gerar PDF", "O arquivo está aberto em outro programa. Feche e tente de novo.", parent=self)
@@ -2097,39 +2115,6 @@ class App(tk.Tk):
             except Exception:
                 pass
 
-    def pdf_loterica(self):
-        """Relatório só das guias pagas na lotérica (das duas listas), com o total."""
-        f, data = self.pg_folha(), self.v_pg_data.get()
-        if f is None:
-            messagebox.showinfo("PDF Lotérica", "Abra ou crie um relatório primeiro.", parent=self)
-            return
-        itens = [x for k in ("l1", "l2") for x in f.get(k, []) if x.get("p") != "banco" and (x.get("c") or x.get("v"))]
-        if not itens:
-            messagebox.showinfo("PDF Lotérica", "Nenhuma guia marcada como paga na lotérica neste relatório.", parent=self)
-            return
-        arq = filedialog.asksaveasfilename(title="Salvar pagamentos na lotérica em PDF", defaultextension=".pdf",
-                                           initialfile=f"Loterica {data.replace('/', '-')}.pdf", filetypes=[("PDF", "*.pdf")])
-        if not arq:
-            return
-        try:
-            rel.gerar_pdf_loterica(arq, data, itens, f, self.NOTAS_PAG)
-            total = round(sum(float(x.get("v") or 0) for x in itens), 2)
-            self.registrar("gerou o PDF da lotérica", f"Pagamentos (guias) {data}", {"guias": len(itens), "total": total})
-        except PermissionError:
-            messagebox.showerror("PDF Lotérica", "O arquivo está aberto em outro programa. Feche e tente de novo.", parent=self)
-            return
-        except Exception as e:
-            messagebox.showerror("PDF Lotérica", f"Não consegui gerar o PDF: {e}", parent=self)
-            return
-        if messagebox.askyesno("Pronto", "PDF salvo.\n\nQuer abrir o PDF agora para imprimir?", parent=self):
-            try:
-                if sys.platform == "win32":
-                    os.startfile(arq)
-                else:
-                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", arq])
-            except Exception:
-                pass
-
     def descontar_pagamentos_caixa(self, data, f):
         """Ao gerar o PDF da folha, lança no Livro Caixa a saída do Total Pagamentos (dinheiro + cheques + outros).
         Se o PDF daquela data for gerado de novo, o mesmo lançamento é atualizado (não duplica)."""
@@ -2137,16 +2122,18 @@ class App(tk.Tk):
         total = sum(nt * int(f.get("notas", {}).get(str(nt)) or 0) for nt in self.NOTAS_PAG)
         total += sum(float(x.get("v") or 0) for x in f.get("out", []))
         total = round(total, 2)
-        ref = f"pag:{self._pg_chave(data)}"
+        modo = self.PG_MODOS[getattr(self, "_pg_modo", "lot")]
+        ref = f"{modo['ref']}:{self._pg_chave(data)}"
+        desc = f"Pagamento de guias ({modo['nome']}) – venc. {data}"
         lst = self.caixa()
         existente = next((x for x in lst if x.get("ref") == ref), None)
         if existente:
             if total:
-                existente.update(sai=total, ent=0.0, desc=f"Pagamento de guias – venc. {data}")
+                existente.update(sai=total, ent=0.0, desc=desc)
             else:
                 lst.remove(existente)
         elif total:
-            lst.append({"data": datetime.date.today().strftime("%d/%m/%Y"), "desc": f"Pagamento de guias – venc. {data}",
+            lst.append({"data": datetime.date.today().strftime("%d/%m/%Y"), "desc": desc,
                         "ent": 0.0, "sai": total, "ref": ref})
         self.salvar()
         self.desenhar_caixa()
@@ -2160,7 +2147,7 @@ class App(tk.Tk):
         self.pagamentos().pop(self._pg_chave(data), None)
         self.salvar()
         self.v_pg_data.set("")
-        self.desenhar_pag()
+        self.desenhar_pag(so_este=True)
 
     def _grade_pag_mudou(self, lst, linhas):
         """Grava o que foi digitado na grade (só as linhas preenchidas)."""
@@ -2181,8 +2168,8 @@ class App(tk.Tk):
                 t, c, v = vals
                 novo.append({"t": "cheque" if t == "Cheque" else "outro", "c": c, "v": self._valor(v) if v else 0.0})
             else:
-                c, v, p = vals
-                novo.append({"c": c, "v": self._valor(v) if v else 0.0, "p": "banco" if p == "Banco" else "loterica"})
+                c, v = vals
+                novo.append({"c": c, "v": self._valor(v) if v else 0.0})
         if novo != f[lst]:
             f[lst] = novo
             self.salvar()
@@ -2208,7 +2195,8 @@ class App(tk.Tk):
         for lst in ("l1", "l2"):
             t = sum(float(x.get("v") or 0) for x in f[lst])
             self.lbl_pg_tot[lst].configure(text=f"R$ {n.brl(t, False)}")
-            tg += t
+            if lst == "l2":            # o Total (Ricardo) não se mistura com o total normal
+                tg += t
         tp = 0.0
         for nota in self.NOTAS_PAG:
             v = nota * int(f["notas"].get(str(nota)) or 0)
@@ -2218,16 +2206,20 @@ class App(tk.Tk):
         outros = sum(float(x.get("v") or 0) for x in f["out"] if x.get("t") != "cheque")
         tp += chq + outros
         self.lbl_pg_chq.configure(text=f"Cheques R$ {n.brl(chq, False)} · Outros R$ {n.brl(outros, False)}" if f["out"] else "")
-        lot = sum(float(x.get("v") or 0) for k in ("l1", "l2") for x in f[k] if x.get("p") != "banco")
-        self.lbl_pg_res["lot"].configure(text=f"R$ {n.brl(lot, False)}")
-        self.lbl_pg_res["bco"].configure(text=f"R$ {n.brl(tg - lot, False)}")
         self.lbl_pg_res["g"].configure(text=f"R$ {n.brl(tg, False)}")
         self.lbl_pg_res["p"].configure(text=f"R$ {n.brl(tp, False)}")
         dif = round(tg - tp, 2)
         self.lbl_pg_res["d"].configure(text=("- " if dif < 0 else "") + f"R$ {n.brl(abs(dif), False)}")
 
-    def desenhar_pag(self):
-        if not hasattr(self, "e_pg_data"):
+    def desenhar_pag(self, so_este=False):
+        """Redesenha a aba de pagamentos. Chamado de fora (nuvem, outras telas): redesenha as duas abas."""
+        if not so_este:
+            atual = getattr(self, "_pg_modo", "lot")
+            for modo in list(self.__dict__.get("_pgw", {})):
+                self._em_modo(modo, self.desenhar_pag, True)
+            self._pg_modo = atual
+            return
+        if "e_pg_data" not in self.__dict__.get("_pgw", {}).get(getattr(self, "_pg_modo", "lot"), {}):
             return
         datas = [self._pg_data(k) for k in sorted(self.pagamentos(), reverse=True)]
         if self.v_pg_data.get() not in datas:
@@ -2240,8 +2232,7 @@ class App(tk.Tk):
             for x in (f or {}).get(lst, []):
                 v = float(x.get("v") or 0)
                 vt = n.brl(v, False) if v else ""
-                linhas.append([("Cheque" if x.get("t") == "cheque" else "Outro"), x.get("c", ""), vt] if lst == "out"
-                              else [x.get("c", ""), vt, "Banco" if x.get("p") == "banco" else "Lotérica"])
+                linhas.append([("Cheque" if x.get("t") == "cheque" else "Outro"), x.get("c", ""), vt] if lst == "out" else [x.get("c", ""), vt])
             g_.carregar(linhas)
         self._pg_carregando = True
         for nota in self.NOTAS_PAG:
