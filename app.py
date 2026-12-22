@@ -48,9 +48,20 @@ def carregar_fontes():
     if sys.platform != "win32":
         return
     try:
-        import ctypes
+        import ctypes, shutil
+        # O Windows trava o arquivo da fonte enquanto o app está aberto. Carrega uma cópia guardada em
+        # %LOCALAPPDATA%\DRE-RS\fontes, para a pasta do app ficar livre e a atualização poder trocar os arquivos.
+        cache = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "DRE-RS", "fontes")
+        os.makedirs(cache, exist_ok=True)
         for peso in ("Regular", "Medium", "SemiBold", "Bold"):
-            ctypes.windll.gdi32.AddFontResourceExW(rel.asset(f"Inter-{peso}.ttf"), 0x10, 0)
+            orig = rel.asset(f"Inter-{peso}.ttf")
+            copia = os.path.join(cache, f"Inter-{peso}.ttf")
+            try:
+                if not os.path.exists(copia) or os.path.getsize(copia) != os.path.getsize(orig):
+                    shutil.copy2(orig, copia)
+            except OSError:
+                copia = orig if not os.path.exists(copia) else copia
+            ctypes.windll.gdi32.AddFontResourceExW(copia, 0x10, 0)
     except Exception:
         pass
 
@@ -1121,6 +1132,10 @@ class DialogoConfronto(tk.Toplevel):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        try:
+            atu.aplicar_pendentes()       # arquivos que estavam em uso na última atualização
+        except Exception:
+            pass
         carregar_fontes()
         self.title("DRE do Escritório – Ricardo Scharff Assessoria Contábil")
         self.geometry("1340x840")

@@ -11,6 +11,10 @@ RODAPE = "Ricardo Scharff Assessoria Contábil – CRC/RS 069487"
 
 def asset(nome):
     base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    if nome.startswith("Inter-"):                       # as fontes ficam na pasta "fontes"
+        p = os.path.join(base, "fontes", nome)
+        if os.path.exists(p):
+            return p
     return os.path.join(base, "assets", nome)
 
 

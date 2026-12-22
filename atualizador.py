@@ -10,6 +10,7 @@ Como funciona:
 Para lançar uma atualização: subir o código com a VERSAO maior em versao.py na branch main.
 """
 import datetime
+import filecmp
 import io
 import json
 import os
@@ -157,24 +158,58 @@ def _python_venv(janela=False):
         else os.path.join(PASTA, ".venv", "bin", "python")
 
 
+def _iguais(a, b):
+    try:
+        return os.path.getsize(a) == os.path.getsize(b) and filecmp.cmp(a, b, shallow=False)
+    except OSError:
+        return False
+
+
+def aplicar_pendentes():
+    """Na abertura do app (antes de carregar fontes e imagens): troca os arquivos que estavam em uso
+    na última atualização (*.pendente) e apaga sobras (*.novo)."""
+    feitos = 0
+    for pasta, subs, arqs in os.walk(PASTA):
+        subs[:] = [x for x in subs if x not in (".venv", ".git", ".anterior")]
+        for a in arqs:
+            p = os.path.join(pasta, a)
+            try:
+                if a.endswith(".pendente"):
+                    os.replace(p, p[:-len(".pendente")])
+                    feitos += 1
+                elif a.endswith(".novo"):
+                    os.remove(p)
+            except OSError:
+                pass
+    if feitos:
+        registrar(f"aplicou {feitos} arquivo(s) que estavam em uso")
+
+
 def instalar(raiz, reabrir=True):
-    """Troca os arquivos do app pelos da versão nova (guardando os atuais em .anterior) e reabre o app."""
+    """Troca os arquivos do app pelos da versão nova (guardando os atuais em .anterior) e reabre o app.
+    Arquivos iguais não são tocados; um arquivo em uso pelo Windows fica como .pendente e é trocado na próxima abertura."""
     anterior = os.path.join(PASTA, ".anterior")
     shutil.rmtree(anterior, ignore_errors=True)
     req_antes = open(os.path.join(PASTA, "requirements.txt"), encoding="utf-8").read() \
         if os.path.exists(os.path.join(PASTA, "requirements.txt")) else ""
-    trocados = []
+    trocados, adiados = [], []
     try:
         for rel in _arquivos(raiz):
-            alvo = os.path.join(PASTA, rel)
+            novo, alvo = os.path.join(raiz, rel), os.path.join(PASTA, rel)
+            if os.path.exists(alvo) and _iguais(novo, alvo):
+                continue                                   # não mudou: nem mexe (evita arquivo em uso)
             os.makedirs(os.path.dirname(alvo), exist_ok=True)
             if os.path.exists(alvo):
                 os.makedirs(os.path.dirname(os.path.join(anterior, rel)), exist_ok=True)
                 shutil.copy2(alvo, os.path.join(anterior, rel))
             tmp = alvo + ".novo"
-            shutil.copy2(os.path.join(raiz, rel), tmp)
-            os.replace(tmp, alvo)
-            trocados.append(rel)
+            shutil.copy2(novo, tmp)
+            try:
+                os.replace(tmp, alvo)
+                trocados.append(rel)
+            except PermissionError:
+                os.replace(tmp, alvo + ".pendente")       # em uso agora: troca ao abrir de novo
+                adiados.append(rel)
     except Exception as e:
         registrar(f"ERRO ao trocar arquivos ({e}); voltando a versão anterior")
         for rel in trocados:
@@ -187,6 +222,8 @@ def instalar(raiz, reabrir=True):
             except OSError:
                 pass
         raise
+    if adiados:
+        registrar(f"{len(adiados)} arquivo(s) em uso ficam para a próxima abertura: {', '.join(adiados)}")
     novo_req = open(os.path.join(PASTA, "requirements.txt"), encoding="utf-8").read()
     if novo_req != req_antes:
         libs = [l.strip() for l in novo_req.splitlines() if l.strip() and not l.startswith("#") and "pyinstaller" not in l.lower()]
@@ -195,7 +232,7 @@ def instalar(raiz, reabrir=True):
                            creationflags=flags)
         registrar(f"bibliotecas atualizadas (pip saiu com {r.returncode})")
     shutil.rmtree(os.path.dirname(raiz), ignore_errors=True)
-    registrar(f"instalou {len(trocados)} arquivos")
+    registrar(f"instalou {len(trocados)} arquivo(s) novos ou alterados")
     if reabrir:
         flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0   # processo separado do app que vai fechar
         subprocess.Popen([_python_venv(janela=True), os.path.join(PASTA, "app.py")], cwd=PASTA,

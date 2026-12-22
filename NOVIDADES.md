@@ -1,3 +1,4 @@
+Versão 2.3.2: corrige a atualização que travava (fontes em uso pelo Windows).
 Versão 2.3.1: atualização mais rápida (baixa antes, em segundo plano) e janela com o andamento.
 Versão 2.3.0: "Resultado líquido do mês" em estilo vidro (glassmorphism).
 Versão 2.2.2: instalador .exe sem a janela do PowerShell; o andamento aparece no próprio instalador.
