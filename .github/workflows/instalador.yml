@@ -18,19 +18,23 @@ jobs:
     defaults:
       run:
         shell: pwsh
-        working-directory: ${{ runner.temp }}
+        working-directory: 'C:\'
     steps:
       - name: Baixar o código
-        run: git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}" app
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          git clone --depth 1 --branch "${{ github.ref_name }}" "https://github.com/${{ github.repository }}" app
 
       - name: Ler a versão
         id: v
         run: |
+          Set-Location $env:RUNNER_TEMP
           $v = (Get-Content app\versao.py -Raw) -replace '(?s).*VERSAO\s*=\s*"([^"]+)".*', '$1'
           "versao=$v" >> $env:GITHUB_OUTPUT
 
       - name: Montar o instalador
         run: |
+          Set-Location $env:RUNNER_TEMP
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
           & $iscc "/DVersao=${{ steps.v.outputs.versao }}" app\instalador.iss
@@ -45,6 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          Set-Location $env:RUNNER_TEMP
           $v = "${{ steps.v.outputs.versao }}"
           Copy-Item "app\saida\DRE-Escritorio-Instalador-$v.exe" app\saida\DRE-Escritorio-Instalador.exe
           gh release delete "v$v" -y --cleanup-tag --repo "${{ github.repository }}" 2>$null
