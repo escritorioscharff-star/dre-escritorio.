@@ -13,8 +13,13 @@ permissions:
 jobs:
   montar:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app       # o nome do repositório termina em ponto, e o Windows não aceita pasta assim
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: app
 
       - name: Ler a versão
         id: v
@@ -34,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: instalador
-          path: saida/*.exe
+          path: app/saida/*.exe
 
       - name: Publicar na página de versões
         shell: pwsh
